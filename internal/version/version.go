@@ -3,7 +3,7 @@
 // recognize the bump on next launch.
 package version
 
-const Version = "0.10.1"
+const Version = "0.11.0-beta.1"
 
 // GitHub repo coordinates for the self-updater.
 const (

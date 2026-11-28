@@ -1,3 +1,7 @@
+2026-11-29 01:14 - v0.11.0-beta.1 (beta): RELEASE — StreamerChat merged into ChatHub (own
+  channel tabs, mod tools, activity feed, stats, AutoMod, role detection) and
+  the StreamerChat sunset notice. Pre-release for testing on the beta channel.
+
 2026-11-29 01:14 - StreamerChat: sunset notice pointing to ChatHub.
 
   - StreamerChat is retired: ChatHub has its features (own channel
