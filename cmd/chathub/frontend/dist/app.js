@@ -1508,6 +1508,7 @@ async function renderMessage(msg) {
   // recently-active users rank higher. SKIP Stream-Together messages:
   // their authors live in a co-hosted channel, not ours, and would
   // pollute the sidebar / autocomplete with strangers.
+  if (!msg.historical) noteOwnRole(msg);
   if (msg.username && !msg.isSharedChat) {
     const name = msg.username;
     // History is replayed from disk: its authors may be long gone.
@@ -1666,7 +1667,7 @@ async function renderMessage(msg) {
   const usernameEl = el('span', { class: 'username', style: usernameStyle }, name);
   usernameEl.addEventListener('click', (e) => {
     e.stopPropagation();
-    openUserCard(msg.channel, msg.username, msg.userId);
+    openUserCard(msg.channel, msg.username, msg.userId, msg.id);
   });
   // 7TV badge (paid cosmetic) renders right before the username so the
   // user can see who's a 7TV subscriber.
@@ -2498,7 +2499,7 @@ document.body.appendChild(userCardBg);
 function closeUserCard() { userCardBg.classList.add('hidden'); }
 
 let userCardRequestSeq = 0;
-async function openUserCard(channel, username, userId) {
+async function openUserCard(channel, username, userId, msgId) {
   if (!username) return;
   const reqId = ++userCardRequestSeq;
   userCardEl.replaceChildren(el('div', { class: 'user-card-loading' }, i18n.t('waiting') || 'Loading…'));
@@ -2564,6 +2565,10 @@ async function openUserCard(channel, username, userId) {
   }
   if (facts.childElementCount > 0) userCardEl.appendChild(facts);
 
+  if (userId2 && canModerate(channel)) {
+    userCardEl.appendChild(buildModRow(channel, { userId: userId2, name: displayName, msgId: msgId || '' }));
+  }
+
   // Full per-user session log — every message this user has sent in
   // this channel since the app opened, scrollable.
   if (local && local.messages.length > 0) {
@@ -2587,6 +2592,101 @@ async function openUserCard(channel, username, userId) {
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !userCardBg.classList.contains('hidden')) closeUserCard();
+});
+
+// === Mod tools ===
+// The user card gets moderation buttons in Twitch channels where the
+// logged-in user is the broadcaster or a moderator. Twitch has the last
+// word: an action it refuses shows its error as a system line.
+const modChannels = new Set(); // channels where our own messages carried a mod badge
+function canModerate(channel) {
+  if (!loggedIn || !myUsername || parseChannelKey(channel).platform !== 'twitch') return false;
+  return channel === myUsername.toLowerCase() || modChannels.has(channel);
+}
+// Called for every rendered message: our own badge tells us our role.
+function noteOwnRole(msg) {
+  if (!myUsername || !msg.username || msg.isSharedChat) return;
+  if (msg.username.toLowerCase() !== myUsername.toLowerCase()) return;
+  if (msg.isMod || msg.isBroadcaster) modChannels.add(msg.channel);
+  else if (msg.type === 'chat') modChannels.delete(msg.channel); // unmodded
+}
+
+// Timeout buttons in seconds, e.g. 600 -> "10m". Editable in Settings.
+let timeoutPresets = [60, 600, 3600, 86400];
+function formatTimeoutLabel(secs) {
+  if (secs % 86400 === 0) return (secs / 86400) + 'd';
+  if (secs % 3600 === 0) return (secs / 3600) + 'h';
+  if (secs % 60 === 0) return (secs / 60) + 'm';
+  return secs + 's';
+}
+async function loadTimeoutPresets() {
+  try {
+    const p = await window.go.main.App.GetTimeoutPresets();
+    if (Array.isArray(p) && p.length) timeoutPresets = p;
+  } catch (e) { console.error('load timeout presets failed', e); }
+  timeoutPresetsInput.value = timeoutPresets.map(formatTimeoutLabel).join(', ');
+}
+
+function modResultLine(channel, text) {
+  enqueueRender({ channel, type: 'system', platform: 'twitch', timestamp: Date.now(), text });
+}
+
+// Buttons for one user: timeouts, ban / unban, delete message, warn.
+function buildModRow(channel, target) {
+  const run = async (label, call) => {
+    let err = '';
+    try { err = await call(); } catch (e) { err = String(e); }
+    modResultLine(channel, err ? i18n.t('modError', { error: err }) : `>>> ${label} → ${target.name}`);
+    closeUserCard();
+  };
+  const action = (label, name, cls) => {
+    const b = el('button', { class: 'btn' + (cls ? ' ' + cls : '') }, label);
+    b.addEventListener('click', () => run(label, () => window.go.main.App.ModAction(channel, name, target.userId, target.msgId)));
+    return b;
+  };
+  const row = el('div', { class: 'uc-mod' });
+  const btns = el('div', { class: 'uc-mod-btns' });
+  for (const secs of timeoutPresets) {
+    const b = action(formatTimeoutLabel(secs), 'timeout:' + secs);
+    b.title = i18n.t('modTimeout', { time: formatTimeoutLabel(secs) });
+    btns.appendChild(b);
+  }
+  btns.appendChild(action(i18n.t('modBan'), 'ban', 'btn-danger'));
+  btns.appendChild(action(i18n.t('modUnban'), 'unban'));
+  if (target.msgId) btns.appendChild(action(i18n.t('modDelete'), 'delete'));
+
+  // Warn: inline reason field (no browser prompt dialogs).
+  const reason = el('input', { class: 'modal-input', type: 'text', placeholder: i18n.t('warnReasonPlaceholder'), autocomplete: 'off' });
+  const send = el('button', { class: 'btn' }, i18n.t('warnSend'));
+  const warnRow = el('div', { class: 'uc-warn hidden' }, reason, send);
+  const sendWarning = () => {
+    const text = reason.value.trim();
+    if (!text) { reason.focus(); return; }
+    run('⚠ ' + text, () => window.go.main.App.WarnUser(channel, target.userId, text));
+  };
+  send.addEventListener('click', sendWarning);
+  reason.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); sendWarning(); } });
+  const warnToggle = el('button', { class: 'btn' }, i18n.t('warn'));
+  warnToggle.addEventListener('click', () => {
+    warnRow.classList.toggle('hidden');
+    if (!warnRow.classList.contains('hidden')) reason.focus();
+  });
+  btns.appendChild(warnToggle);
+  row.append(btns, warnRow);
+  return row;
+}
+
+// Settings -> Twitch: edit the timeout buttons.
+const timeoutPresetsInput = document.getElementById('timeoutPresetsInput');
+const timeoutPresetsStatus = document.getElementById('timeoutPresetsStatus');
+document.getElementById('timeoutPresetsSave').addEventListener('click', async () => {
+  let err = '';
+  try { err = await window.go.main.App.SetTimeoutPresets(timeoutPresetsInput.value); } catch (e) { err = String(e); }
+  timeoutPresetsStatus.classList.toggle('error', !!err);
+  if (err) { timeoutPresetsStatus.textContent = err; return; }
+  timeoutPresets = [60, 600, 3600, 86400]; // the defaults, if the list was emptied
+  await loadTimeoutPresets();
+  timeoutPresetsStatus.textContent = i18n.t('saved');
 });
 
 // === @username autocomplete ===
@@ -2746,6 +2846,7 @@ async function applyInitialState() {
     const data = await window.go.main.App.GetInitialState();
     applyState(data);
     initialStateApplied = true;
+    loadTimeoutPresets();
   } catch (e) {
     console.error('GetInitialState failed', e);
   }

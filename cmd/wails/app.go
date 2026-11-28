@@ -8,8 +8,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1984,38 +1982,12 @@ func (a *App) ModAction(action, userID, msgID string) string {
 	if h == nil {
 		return "no helix client"
 	}
-	var err error
+	// The fixed timeout_* names are from before the configurable presets.
 	switch action {
-	case "ban":
-		err = h.BanUser(userID, "Banned via StreamerChat")
-	case "timeout_600":
-		err = h.TimeoutUser(userID, 600, "Timed out")
-	case "timeout_3600":
-		err = h.TimeoutUser(userID, 3600, "Timed out")
-	case "timeout_86400":
-		err = h.TimeoutUser(userID, 86400, "Timed out")
-	case "delete":
-		// No id (card opened from the sidebar / a local echo): nothing
-		// to delete — say so instead of reporting a fake success.
-		if msgID == "" {
-			return "no message id — can only delete a message opened from chat"
-		}
-		err = h.DeleteMessage(msgID)
-	case "unban":
-		err = h.UnbanUser(userID)
-	default:
-		// Configurable timeout buttons: "timeout:<seconds>". The range is
-		// validated by TimeoutUser (1s..14d).
-		if secs, ok := strings.CutPrefix(action, "timeout:"); ok {
-			n, perr := strconv.Atoi(secs)
-			if perr != nil {
-				return "invalid timeout: " + secs
-			}
-			err = h.TimeoutUser(userID, n, "Timed out")
-			break
-		}
-		return "unknown action: " + action
+	case "timeout_600", "timeout_3600", "timeout_86400":
+		action = "timeout:" + strings.TrimPrefix(action, "timeout_")
 	}
+	err := twitch.RunModAction(h, action, userID, msgID, "Banned via StreamerChat")
 	if err != nil {
 		return err.Error()
 	}
@@ -2059,28 +2031,7 @@ func (a *App) SetTimeoutPresets(spec string) string {
 	return ""
 }
 
-// parseTimeoutPresets validates a comma/space separated duration list:
-// each 1s..14d, max config.MaxTimeoutPresets, duplicates dropped, sorted.
+// parseTimeoutPresets is twitch.ParseTimeoutPresets with the config limit.
 func parseTimeoutPresets(spec string) ([]int, error) {
-	fields := strings.FieldsFunc(spec, func(r rune) bool { return r == ',' || r == ' ' || r == ';' })
-	if len(fields) == 0 {
-		return nil, nil // defaults
-	}
-	seen := map[int]bool{}
-	var out []int
-	for _, f := range fields {
-		n, err := twitch.ParseDuration(f)
-		if err != nil || n < 1 || n > twitch.MaxTimeoutSeconds {
-			return nil, fmt.Errorf("invalid timeout %q (use e.g. 30s, 10m, 1h, 1d; max 14d)", f)
-		}
-		if !seen[n] {
-			seen[n] = true
-			out = append(out, n)
-		}
-	}
-	if len(out) > config.MaxTimeoutPresets {
-		return nil, fmt.Errorf("at most %d timeout buttons", config.MaxTimeoutPresets)
-	}
-	sort.Ints(out)
-	return out, nil
+	return twitch.ParseTimeoutPresets(spec, config.MaxTimeoutPresets)
 }

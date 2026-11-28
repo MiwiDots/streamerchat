@@ -1,3 +1,20 @@
+2026-11-29 00:56 - ChatHub: mod tools (ported from StreamerChat).
+
+  - The user card shows moderation buttons in Twitch channels where you
+    are the broadcaster or a moderator: configurable timeouts, ban,
+    unban, delete message (when the card was opened from a message) and
+    warn with a reason. The result shows as a system line in that chat.
+  - Slash commands (/ban, /timeout, /slow, /shoutout, /raid, ...) go
+    through Helix in the channel you write in; "/me" is still sent as
+    typed.
+  - Settings -> Twitch: timeout buttons (timeout_presets in the config).
+  - "Following since" in the user card now also works in channels you
+    moderate (it was only ever filled for your own account).
+  - Shared code: twitch.RunModAction / ParseTimeoutPresets and
+    chat.ParseIgnoredUsers moved out of StreamerChat so both apps use
+    them. One Helix client per channel, cached (helixFor); a refreshed
+    token is pushed into the cached clients.
+
 2026-11-29 00:44 - ChatHub: own channel tabs (first step of merging StreamerChat in).
 
   - The Twitch channel you are logged in as and a YouTube channel named

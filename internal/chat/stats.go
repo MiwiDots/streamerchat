@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 	"sync"
@@ -127,4 +128,28 @@ func (s *ChatStats) Snapshot(n int, ignored func(Platform, string) bool) StatsSn
 // (YouTube handles), so "@Nightbot" and "nightbot" match.
 func NormalizeChatterName(name string) string {
 	return strings.ToLower(strings.TrimPrefix(strings.TrimSpace(name), "@"))
+}
+
+// ParseIgnoredUsers normalizes a user list typed into Settings: split on
+// commas, semicolons and whitespace, lowercase, strip "@", drop
+// duplicates, keep the order. At most max names. Empty input returns nil
+// (= the caller's defaults).
+func ParseIgnoredUsers(spec string, max int) ([]string, error) {
+	fields := strings.FieldsFunc(spec, func(r rune) bool {
+		return r == ',' || r == ';' || r == ' ' || r == '\t' || r == '\n' || r == '\r'
+	})
+	seen := map[string]bool{}
+	var out []string
+	for _, f := range fields {
+		n := NormalizeChatterName(f)
+		if n == "" || seen[n] {
+			continue
+		}
+		seen[n] = true
+		out = append(out, n)
+	}
+	if len(out) > max {
+		return nil, fmt.Errorf("at most %d ignored users", max)
+	}
+	return out, nil
 }

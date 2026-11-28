@@ -1,9 +1,6 @@
 package main
 
 import (
-	"fmt"
-	"strings"
-
 	"github.com/miwi/streamerchat/internal/chat"
 	"github.com/miwi/streamerchat/internal/config"
 )
@@ -67,25 +64,7 @@ func (a *App) statsIgnoreSet() map[string]bool {
 	return set
 }
 
-// parseIgnoredUsers normalizes a user list: split on commas, semicolons
-// and whitespace, lowercase, strip "@", drop duplicates, keep the order.
-// Empty input returns nil (= defaults).
+// parseIgnoredUsers is chat.ParseIgnoredUsers with the config limit.
 func parseIgnoredUsers(spec string) ([]string, error) {
-	fields := strings.FieldsFunc(spec, func(r rune) bool {
-		return r == ',' || r == ';' || r == ' ' || r == '\t' || r == '\n' || r == '\r'
-	})
-	seen := map[string]bool{}
-	var out []string
-	for _, f := range fields {
-		n := chat.NormalizeChatterName(f)
-		if n == "" || seen[n] {
-			continue
-		}
-		seen[n] = true
-		out = append(out, n)
-	}
-	if len(out) > config.MaxStatsIgnoredUsers {
-		return nil, fmt.Errorf("at most %d ignored users", config.MaxStatsIgnoredUsers)
-	}
-	return out, nil
+	return chat.ParseIgnoredUsers(spec, config.MaxStatsIgnoredUsers)
 }

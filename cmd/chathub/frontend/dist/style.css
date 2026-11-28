@@ -471,6 +471,17 @@ body.no-ts .ts, body.no-ts .uc-msg-ts { display: none; }
 .uc-facts { padding: 10px 14px; display: flex; flex-direction: column; gap: 4px; border-bottom: 1px solid #2a2a35; }
 .uc-fact { font-size: 13px; color: #ccc; }
 .uc-desc { color: #aaa; font-style: italic; margin-top: 4px; }
+/* Mod tools in the user card. */
+.uc-mod { padding: 10px 14px; border-bottom: 1px solid #2a2a35; }
+.uc-mod-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.uc-mod-btns .btn { padding: 4px 10px; font-size: 12px; }
+.btn-danger { background: #8b0000; }
+.btn-danger:hover { background: #ff0000; }
+.uc-warn { display: flex; gap: 6px; margin-top: 8px; }
+.uc-warn.hidden { display: none; }
+.uc-warn .modal-input { flex: 1; min-width: 0; margin-bottom: 0; }
+.settings-status { color: #7fdc7f; min-height: 1em; margin-top: 4px; }
+.settings-status.error { color: #ff6b6b; }
 .uc-err { color: #ff6b6b; font-size: 12px; }
 .uc-msgs { padding: 10px 14px; overflow-y: auto; flex: 1; }
 .uc-msgs-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: #666; margin-bottom: 6px; }

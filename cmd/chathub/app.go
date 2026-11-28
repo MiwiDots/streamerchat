@@ -75,6 +75,10 @@ type HubConfig struct {
 	OwnChannelAlways bool   `json:"own_channel_always,omitempty"`
 	OwnYouTube       string `json:"own_youtube,omitempty"`
 
+	// TimeoutPresets are the timeout buttons in the user card, in
+	// seconds. nil/empty = config.DefaultTimeoutPresets.
+	TimeoutPresets []int `json:"timeout_presets,omitempty"`
+
 	// Optional Twitch auth for sending messages
 	ClientID string `json:"client_id"`
 	Username string `json:"username"`
@@ -230,6 +234,10 @@ type App struct {
 	// HubConfig.Channels entries. Guarded by mu; see syncOwnChannels.
 	ownActive map[string]ChannelRef
 
+	// helixClients: Helix clients for moderation, per Twitch channel.
+	// Guarded by mu; see helixFor.
+	helixClients map[string]helixEntry
+
 	// YouTube watchers, keyed by channel handle / UC-id. Each watcher
 	// runs a LiveDetector + (when live) an InnerTube chat poller. The
 	// cancel func tears down both.
@@ -266,6 +274,7 @@ func NewApp() *App {
 		channelIDCache:      make(map[string]string),
 		liveStatus:          make(map[string]bool),
 		ownActive:           make(map[string]ChannelRef),
+		helixClients:        make(map[string]helixEntry),
 		ytWatchers:          make(map[string]context.CancelFunc),
 		ytClients:           make(map[string]*youtube.InnerTubeClient),
 		ytLive:              make(map[string]ytLiveInfo),
@@ -1945,6 +1954,15 @@ func (a *App) SendReply(channel, text, replyParentID string) string {
 		return "missing user id — please re-login"
 	}
 	channel = strings.ToLower(strings.TrimPrefix(channel, "#"))
+	// Slash command (/ban, /timeout, /slow, ...)? It goes through Helix
+	// and the answer shows as a system line in that chat.
+	// "/me" is a chat message, not a command: it is sent as typed.
+	if _, isMe := strings.CutPrefix(strings.ToLower(text), "/me "); strings.HasPrefix(text, "/") && !isMe {
+		if status, handled := twitch.HandleSlashCommand(a.helixFor(channel), text); handled {
+			a.emitSystem(channel, status)
+			return ""
+		}
+	}
 	broadcasterID := a.resolveChannelID(channel)
 	if broadcasterID == "" {
 		log.Printf("[SEND] could not resolve broadcaster id for #%s", channel)
@@ -2116,6 +2134,12 @@ func (a *App) GetUserCard(channel, userIDOrLogin string) map[string]interface{} 
 	if channelID != "" && userID != "" {
 		if since, ok := a.helixGetFollowSince(channelID, userID); ok {
 			out["followingSince"] = since
+		} else if h := a.helixFor(channel); h != nil {
+			// Twitch only tells the broadcaster and moderators of a
+			// channel when someone else followed it.
+			if info, err := h.GetUserInfo(userID); err == nil && info.IsFollower {
+				out["followingSince"] = info.FollowedAt
+			}
 		}
 	}
 
