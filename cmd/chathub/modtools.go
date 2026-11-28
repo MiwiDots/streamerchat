@@ -7,6 +7,7 @@ import (
 	"github.com/miwi/streamerchat/internal/chat"
 	"github.com/miwi/streamerchat/internal/config"
 	"github.com/miwi/streamerchat/internal/twitch"
+	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // Mod tools: moderation through Helix in any Twitch channel where the
@@ -116,4 +117,23 @@ func (a *App) SetTimeoutPresets(spec string) string {
 		return err.Error()
 	}
 	return ""
+}
+
+// setChannelRole records what the logged-in user is in channel and tells
+// the frontend. Twitch reports it for every channel the authenticated
+// connection joins, so mod tools and the role marker work without the
+// user having to write there first.
+func (a *App) setChannelRole(channel string, role twitch.ChannelRole) {
+	channel = strings.ToLower(strings.TrimPrefix(channel, "#"))
+	a.mu.Lock()
+	prev, had := a.channelRoles[channel]
+	a.channelRoles[channel] = role
+	a.mu.Unlock()
+	if (had && prev == role) || a.ctx == nil {
+		return
+	}
+	runtime.EventsEmit(a.ctx, "channelRole", map[string]interface{}{
+		"channel": channel,
+		"role":    role,
+	})
 }

@@ -40,6 +40,10 @@ type IRCClient struct {
 	readyOnce sync.Once
 	outbox    chan string
 	stop      chan struct{}
+
+	// onRole receives the logged-in user's role per channel (send-only
+	// clients; see OnRole). Set before Connect.
+	onRole func(channel string, role ChannelRole)
 	stopOnce  sync.Once
 }
 
@@ -103,6 +107,13 @@ func NewSendOnlyIRCClient(username, oauthToken, channel string, extraChannels ..
 	irc.client.OnNoticeMessage(func(msg twitch.NoticeMessage) {
 		log.Printf("[SEND] NOTICE %s in #%s: %s", msg.MsgID, msg.Channel, msg.Message)
 	})
+	// Twitch answers every JOIN of a logged-in connection with a
+	// USERSTATE carrying that user's badges in the channel.
+	irc.client.OnUserStateMessage(func(msg twitch.UserStateMessage) {
+		if irc.onRole != nil {
+			irc.onRole(msg.Channel, roleFromTags(msg.Tags))
+		}
+	})
 	irc.ready = make(chan struct{})
 	irc.outbox = make(chan string, sendOutboxSize)
 	irc.stop = make(chan struct{})
@@ -113,6 +124,12 @@ func NewSendOnlyIRCClient(username, oauthToken, channel string, extraChannels ..
 	go irc.runOutbox()
 	return irc
 }
+
+// OnRole registers fn to learn what the logged-in user is in each joined
+// channel (broadcaster / moderator / VIP). It fires after every join,
+// including the re-joins after a reconnect. Call before Connect; only
+// send-only clients report roles.
+func (c *IRCClient) OnRole(fn func(channel string, role ChannelRole)) { c.onRole = fn }
 
 // runOutbox forwards queued lines in order once the connection is ready.
 func (c *IRCClient) runOutbox() {

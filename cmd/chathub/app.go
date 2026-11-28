@@ -247,6 +247,10 @@ type App struct {
 	// Guarded by mu; see helixFor.
 	helixClients map[string]helixEntry
 
+	// channelRoles: what the logged-in user is in each Twitch channel
+	// (broadcaster / moderator / VIP). Guarded by mu; see setChannelRole.
+	channelRoles map[string]twitch.ChannelRole
+
 	// EventSub connection of the own Twitch channel and the user id it
 	// runs for. Guarded by mu; see syncOwnEventSub.
 	esCancel context.CancelFunc
@@ -293,6 +297,7 @@ func NewApp() *App {
 		liveStatus:          make(map[string]bool),
 		ownActive:           make(map[string]ChannelRef),
 		helixClients:        make(map[string]helixEntry),
+		channelRoles:        make(map[string]twitch.ChannelRole),
 		stats:               chat.NewChatStats(),
 		ytWatchers:          make(map[string]context.CancelFunc),
 		ytClients:           make(map[string]*youtube.InnerTubeClient),
@@ -602,8 +607,9 @@ func (a *App) connectSendClient() {
 	// Filter to Twitch-only channels — YouTube/other-platform entries in
 	// cfg.Channels would otherwise poison the IRC JOIN list and silently
 	// break sending to every channel.
+	// Own channels are watched without being in cfg.Channels.
 	var twitchChans []string
-	for _, raw := range a.cfg.Channels {
+	for _, raw := range a.watchedChannelsLocked() {
 		if parseChannelRef(raw).Platform == "twitch" {
 			twitchChans = append(twitchChans, parseChannelRef(raw).Name)
 		}
@@ -619,6 +625,7 @@ func (a *App) connectSendClient() {
 	// events its parser blocked and the connection silently died.
 	au := a.authLocked()
 	send := twitch.NewSendOnlyIRCClient(au.Username, au.AccessToken, primary, twitchChans[1:]...)
+	send.OnRole(a.setChannelRole)
 	a.send = send
 	a.mu.Unlock()
 
@@ -1792,6 +1799,11 @@ func (a *App) GetInitialState() map[string]interface{} {
 		"splitRight":        a.cfg.SplitRight,
 		"splitRatio":        clampSplitRatio(a.cfg.SplitRatio),
 	}
+	roles := make(map[string]twitch.ChannelRole, len(a.channelRoles))
+	for ch, r := range a.channelRoles {
+		roles[ch] = r
+	}
+	state["channelRoles"] = roles
 	for k, v := range a.ownChannelStateLocked() {
 		state[k] = v // "channels" is the same list as above
 	}
@@ -1952,6 +1964,9 @@ func (a *App) Logout() {
 		a.send.Disconnect()
 		a.send = nil
 	}
+	a.mu.Unlock()
+	a.mu.Lock()
+	a.channelRoles = make(map[string]twitch.ChannelRole) // roles belong to the login
 	a.mu.Unlock()
 	a.syncOwnChannels() // no login, no own Twitch channel
 	a.stats.Reset()

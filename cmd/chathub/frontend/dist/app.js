@@ -995,6 +995,7 @@ function switchToChannel(channel) {
   layoutPanes();
   statusText.textContent = i18n.t('watching', { channel });
   msgInput.placeholder = loggedIn ? i18n.t('sendTo', { channel }) : i18n.t('loginRequired');
+  updateInputPrefix();
   refreshStreamMeta();
   applyOnlyLiveFilter(); // the tab we left may now be hidden (offline)
 }
@@ -1944,7 +1945,7 @@ function setLoggedInUI(state, username) {
     msgInput.disabled = false;
     msgInput.placeholder = activeChannel ? i18n.t('sendTo', { channel: activeChannel }) : i18n.t('addChannelFirst');
     inputPrefix.classList.add('active');
-    inputPrefix.textContent = `@${username}`;
+    updateInputPrefix();
   } else {
     authStatus.textContent = i18n.t('notLoggedIn');
     authStatus.classList.remove('logged-in');
@@ -1954,7 +1955,8 @@ function setLoggedInUI(state, username) {
     msgInput.disabled = true;
     msgInput.placeholder = i18n.t('loginRequired');
     inputPrefix.classList.remove('active');
-    inputPrefix.textContent = i18n.t('readOnly');
+    myRoles.clear(); // roles belong to the login
+    updateInputPrefix();
   }
 }
 
@@ -2166,7 +2168,7 @@ if (localeSelect) {
     msgInput.placeholder = loggedIn
       ? (activeChannel ? i18n.t('sendTo', { channel: activeChannel }) : i18n.t('addChannelFirst'))
       : i18n.t('loginRequired');
-    inputPrefix.textContent = loggedIn ? '@' + myUsername : i18n.t('readOnly');
+    updateInputPrefix();
     authStatus.textContent = loggedIn ? '@' + myUsername : i18n.t('notLoggedIn');
     if (loggedIn) authInfo.textContent = i18n.t('loggedInAs', { name: myUsername });
     else authInfo.textContent = i18n.t('notLoggedIn');
@@ -2627,17 +2629,45 @@ document.addEventListener('keydown', (e) => {
 // The user card gets moderation buttons in Twitch channels where the
 // logged-in user is the broadcaster or a moderator. Twitch has the last
 // word: an action it refuses shows its error as a system line.
-const modChannels = new Set(); // channels where our own messages carried a mod badge
+// Your role per Twitch channel: { broadcaster, moderator, vip }. Twitch
+// reports it when the logged-in connection joins a channel (channelRole
+// event), so it is known without writing there first; our own messages
+// keep it current if you get modded or unmodded mid-session.
+const myRoles = new Map();
+function myRole(channel) {
+  const r = myRoles.get(channel) || {};
+  // Your own channel is yours even before Twitch has answered.
+  const own = !!myUsername && channel === myUsername.toLowerCase();
+  return { broadcaster: !!r.broadcaster || own, moderator: !!r.moderator, vip: !!r.vip };
+}
+function setMyRole(channel, role) {
+  myRoles.set(channel, { broadcaster: !!role.broadcaster, moderator: !!role.moderator, vip: !!role.vip });
+  if (channel === activeChannel) updateInputPrefix();
+}
 function canModerate(channel) {
   if (!loggedIn || !myUsername || parseChannelKey(channel).platform !== 'twitch') return false;
-  return channel === myUsername.toLowerCase() || modChannels.has(channel);
+  const r = myRole(channel);
+  return r.broadcaster || r.moderator;
 }
-// Called for every rendered message: our own badge tells us our role.
+// Called for every rendered message: our own badges tell us our role.
 function noteOwnRole(msg) {
-  if (!myUsername || !msg.username || msg.isSharedChat) return;
+  if (!myUsername || !msg.username || msg.isSharedChat || msg.type !== 'chat') return;
   if (msg.username.toLowerCase() !== myUsername.toLowerCase()) return;
-  if (msg.isMod || msg.isBroadcaster) modChannels.add(msg.channel);
-  else if (msg.type === 'chat') modChannels.delete(msg.channel); // unmodded
+  setMyRole(msg.channel, { broadcaster: msg.isBroadcaster, moderator: msg.isMod, vip: msg.isVIP });
+}
+
+// The label left of the input: who you write as and, in a Twitch channel
+// where you have one, your role (it decides what you may do there: mods
+// and VIPs can e.g. still write in emote-only or slow mode).
+function updateInputPrefix() {
+  if (!loggedIn) { inputPrefix.textContent = i18n.t('readOnly'); return; }
+  let label = '@' + myUsername;
+  if (activeChannel && parseChannelKey(activeChannel).platform === 'twitch') {
+    const r = myRole(activeChannel);
+    const role = r.broadcaster ? 'roleBroadcaster' : r.moderator ? 'roleMod' : r.vip ? 'roleVip' : '';
+    if (role) label += ' · ' + i18n.t(role);
+  }
+  inputPrefix.textContent = label;
 }
 
 // Timeout buttons in seconds, e.g. 600 -> "10m". Editable in Settings.
@@ -3190,6 +3220,9 @@ function applyState(data) {
       if (!channels.has(ch)) addChannelTab(ch);
     }
   }
+  if (data.channelRoles) {
+    for (const [ch, role] of Object.entries(data.channelRoles)) myRoles.set(ch, role);
+  }
   applyOwnChannels(data);
   // Re-apply liveStatus through setLiveStatus so the live-dot DOM ends
   // up in sync with the map we just seeded.
@@ -3269,6 +3302,9 @@ function setupEvents() {
   });
 
   window.runtime.EventsOn('ownChannels', applyOwnChannels);
+  window.runtime.EventsOn('channelRole', (data) => {
+    if (data && data.channel && data.role) setMyRole(data.channel, data.role);
+  });
   window.runtime.EventsOn('activity', addActivity);
   window.runtime.EventsOn('automodHold', addAutomodHold);
   window.runtime.EventsOn('automodUpdate', (u) => {

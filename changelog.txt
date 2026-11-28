@@ -1,3 +1,17 @@
+2026-11-29 01:04 - ChatHub: knows your role (broadcaster / mod / VIP) in every channel.
+
+  - Twitch answers each JOIN of the logged-in connection with a
+    USERSTATE carrying your badges in that channel. The send-only IRC
+    client now reports it (IRCClient.OnRole, twitch.ChannelRole), so the
+    role is known right after joining instead of only after you wrote a
+    message with a mod badge.
+  - The mod buttons in the user card use it, and the label left of the
+    input shows it for the channel you are in ("@name · Mod" / "VIP" /
+    "Broadcaster"). Your own messages keep it current mid-session.
+  - Roles are part of the initial state and cleared on logout.
+  - The authenticated connection now also joins the own channels, which
+    are not in the channel list.
+
 2026-11-29 01:00 - ChatHub: activity feed, chat stats and AutoMod for the own channel
   (ported from StreamerChat).
 
