@@ -100,6 +100,25 @@
 </div>
 
 <!-- Settings modal -->
+<!-- StreamerChat is being retired: notice pointing to ChatHub (see "Sunset notice" in app.js). -->
+<div class="modal-bg hidden" id="sunsetModalBg">
+  <div class="modal sunset-modal">
+    <div class="sunset-title" data-i18n="sunsetTitle">StreamerChat is moving into ChatHub</div>
+    <p class="sunset-text" data-i18n="sunsetLead">StreamerChat will not get new features. ChatHub now does everything StreamerChat does, in one app:</p>
+    <ul class="sunset-list">
+      <li data-i18n="sunsetPoint1">Your own Twitch and YouTube chat as tabs that appear while you are live</li>
+      <li data-i18n="sunsetPoint2">Mod tools, slash commands and AutoMod</li>
+      <li data-i18n="sunsetPoint3">Activity feed and chat stats (switch them on in Settings)</li>
+      <li data-i18n="sunsetPoint4">Other channels in tabs or side by side</li>
+    </ul>
+    <p class="sunset-text sunset-note" data-i18n="sunsetNote">Your settings are not carried over: log in once in ChatHub and enter your YouTube channel under Settings → General → My own channel.</p>
+    <div class="modal-btns">
+      <button class="btn btn-primary" id="sunsetDownloadBtn" data-i18n="sunsetDownload">Download ChatHub</button>
+      <button class="btn" id="sunsetLaterBtn" data-i18n="sunsetLater">Later</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-bg hidden" id="settingsModalBg">
   <div class="modal">
     <div class="modal-header">

@@ -977,3 +977,11 @@ img.emote.giant-emote { height: 112px; width: auto; vertical-align: bottom; }
 /* Autostart hint (Windows blocked the entry, or the last change failed). */
 .autostart-hint { font-size: 11px; color: #ffd23f; margin: 4px 0 0 24px; }
 .autostart-hint.error { color: #ff6b6b; }
+
+/* Sunset notice: StreamerChat is retired in favour of ChatHub. */
+.sunset-modal { width: 560px; border-width: 2px; }
+.sunset-title { font-size: 20px; font-weight: bold; color: #fff; margin-bottom: 12px; }
+.sunset-text { color: #ddd; font-size: 14px; line-height: 1.5; margin-bottom: 10px; }
+.sunset-list { margin: 0 0 12px 20px; color: #ddd; font-size: 14px; line-height: 1.6; }
+.sunset-note { color: #aaa; font-size: 12px; }
+.sunset-modal .modal-btns .btn { padding: 10px 12px; font-size: 14px; }

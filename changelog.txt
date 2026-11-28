@@ -1,3 +1,12 @@
+2026-11-29 01:14 - StreamerChat: sunset notice pointing to ChatHub.
+
+  - StreamerChat is retired: ChatHub has its features (own channel
+    tabs, mod tools, AutoMod, activity feed, stats). Every start shows a
+    notice explaining the move, with "Download ChatHub" and "Later".
+  - The download button opens the chathub.exe of the newest release on
+    the app's update channel (ChatHubDownloadURL), so a beta user gets
+    the beta build; fallback is the releases page.
+
 2026-11-29 01:04 - ChatHub: knows your role (broadcaster / mod / VIP) in every channel.
 
   - Twitch answers each JOIN of the logged-in connection with a

@@ -1342,6 +1342,29 @@ bindWindowBtn('winMinBtn', () => window.runtime.WindowMinimise());
 bindWindowBtn('winMaxBtn', () => window.runtime.WindowToggleMaximise());
 bindWindowBtn('winCloseBtn', () => window.runtime.Quit());
 
+// === Sunset notice ===
+// StreamerChat is retired in favour of ChatHub. Every start shows a
+// notice with a download button; "Later" closes it until the next start.
+const sunsetModalBg = document.getElementById('sunsetModalBg');
+const sunsetDownloadBtn = document.getElementById('sunsetDownloadBtn');
+function closeSunsetNotice() { sunsetModalBg.classList.add('hidden'); }
+document.getElementById('sunsetLaterBtn').addEventListener('click', closeSunsetNotice);
+sunsetDownloadBtn.addEventListener('click', async () => {
+  sunsetDownloadBtn.disabled = true;
+  try {
+    // The backend picks the ChatHub build of this app's update channel.
+    const url = await window.go.main.App.ChatHubDownloadURL();
+    if (url) window.go.main.App.OpenURL(url);
+  } catch (e) {
+    console.error('ChatHub download link failed', e);
+  }
+  sunsetDownloadBtn.disabled = false;
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !sunsetModalBg.classList.contains('hidden')) closeSunsetNotice();
+});
+whenRuntime(() => sunsetModalBg.classList.remove('hidden'));
+
 // === Boot-time silent update check (auto-banner if newer release exists) ===
 let pendingUpdateUrl = '';
 async function initUpdateBanner() {

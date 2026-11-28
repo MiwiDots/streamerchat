@@ -2,6 +2,15 @@
 
 const STRINGS = {
   en: {
+    sunsetTitle: 'StreamerChat is moving into ChatHub',
+    sunsetLead: 'StreamerChat will not get new features. ChatHub now does everything StreamerChat does, in one app:',
+    sunsetPoint1: 'Your own Twitch and YouTube chat as tabs that appear while you are live',
+    sunsetPoint2: 'Mod tools, slash commands and AutoMod',
+    sunsetPoint3: 'Activity feed and chat stats (switch them on in Settings)',
+    sunsetPoint4: 'Other channels in tabs or side by side',
+    sunsetNote: 'Your settings are not carried over: log in once in ChatHub and enter your YouTube channel under Settings → General → My own channel.',
+    sunsetDownload: 'Download ChatHub',
+    sunsetLater: 'Later',
     emoteSearch: 'Search emotes…',
     emoteScopeChannel: 'Channel',
     emoteScopeGlobal: 'Global',
@@ -126,6 +135,15 @@ const STRINGS = {
     usersCount: 'Users ({count})',
   },
   de: {
+    sunsetTitle: 'StreamerChat zieht in den ChatHub um',
+    sunsetLead: 'StreamerChat bekommt keine neuen Funktionen mehr. Der ChatHub kann jetzt alles, was StreamerChat kann, in einer App:',
+    sunsetPoint1: 'Dein eigener Twitch- und YouTube-Chat als Tabs, die erscheinen, solange du live bist',
+    sunsetPoint2: 'Mod-Werkzeuge, Slash-Befehle und AutoMod',
+    sunsetPoint3: 'Activity-Feed und Chat-Statistik (in den Einstellungen einschalten)',
+    sunsetPoint4: 'Andere Channels in Tabs oder nebeneinander',
+    sunsetNote: 'Deine Einstellungen werden nicht übernommen: Logge dich im ChatHub einmal ein und trage deinen YouTube-Kanal unter Einstellungen → Allgemein → Mein eigener Kanal ein.',
+    sunsetDownload: 'ChatHub herunterladen',
+    sunsetLater: 'Später',
     emoteSearch: 'Emotes suchen…',
     emoteScopeChannel: 'Channel',
     emoteScopeGlobal: 'Global',
