@@ -6,7 +6,7 @@ html, body {
   color: #fff;
   font-family: 'Cascadia Code', 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace;
   font-size: 14px;
-  line-height: 1.45;
+  line-height: 1.4;
   overflow: hidden;
   user-select: text;
 }
@@ -371,7 +371,8 @@ html, body {
 .msg:hover { background: rgba(145,70,255,0.06); }
 .msg.highlight { background: rgba(255,215,0,0.1); border-left: 3px solid #ffd700; padding-left: 4px; }
 
-.ts { color: #555; margin-right: 6px; font-size: 12px; }
+/* Timestamps scale with the chat font, as in StreamerChat. */
+.ts { color: #666; margin-right: 6px; }
 
 .badge-img {
   height: 18px;
@@ -395,7 +396,8 @@ html, body {
 }
 
 .system { color: #888; font-style: italic; }
-.msg.join-part { color: #555; font-style: italic; font-size: 12px; padding: 1px 0; }
+/* Join / leave lines: one step below the chat font, so they grow with it. */
+.msg.join-part { color: #666; font-style: italic; font-size: calc(var(--chat-font-size, 14px) - 1px); padding: 1px 0; }
 body.no-ts .ts, body.no-ts .uc-msg-ts { display: none; }
 
 /* Platform picker in the add-channel modal */

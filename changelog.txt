@@ -1,3 +1,10 @@
+2026-11-29 00:35 - ChatHub: chat typography matches StreamerChat.
+
+  - Timestamps scale with the chat font size (were fixed 12px, #555 ->
+    #666) and the line height is 1.4 (was 1.45), as in StreamerChat.
+  - Join / leave lines are one pixel below the chat font size instead of
+    a fixed 12px, so they are larger and grow with the font setting.
+
 2026-11-28 02:36 - v0.10.1 (stable): RELEASE — ChatHub split view reachable from the
   active tab (see the entry below).
 
