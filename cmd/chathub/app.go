@@ -16,6 +16,7 @@ import (
 
 	"github.com/miwi/streamerchat/internal/applog"
 	"github.com/miwi/streamerchat/internal/chat"
+	"github.com/miwi/streamerchat/internal/eventsub"
 	"github.com/miwi/streamerchat/internal/fsutil"
 	"github.com/miwi/streamerchat/internal/platform"
 	"github.com/miwi/streamerchat/internal/selfupdate"
@@ -78,6 +79,14 @@ type HubConfig struct {
 	// TimeoutPresets are the timeout buttons in the user card, in
 	// seconds. nil/empty = config.DefaultTimeoutPresets.
 	TimeoutPresets []int `json:"timeout_presets,omitempty"`
+
+	// Optional extras of the own channel, both off by default: the
+	// activity feed (follows, subs, raids, ...) and the chat stats.
+	ActivityFeed bool `json:"activity_feed,omitempty"`
+	ChatStats    bool `json:"chat_stats,omitempty"`
+	// StatsIgnoredUsers are left out of the chat stats (bots). nil/empty
+	// = config.DefaultStatsIgnoredUsers. Lowercase logins.
+	StatsIgnoredUsers []string `json:"stats_ignored_users,omitempty"`
 
 	// Optional Twitch auth for sending messages
 	ClientID string `json:"client_id"`
@@ -238,6 +247,15 @@ type App struct {
 	// Guarded by mu; see helixFor.
 	helixClients map[string]helixEntry
 
+	// EventSub connection of the own Twitch channel and the user id it
+	// runs for. Guarded by mu; see syncOwnEventSub.
+	esCancel context.CancelFunc
+	esClient *eventsub.Client
+	esUser   string
+
+	// stats counts the chat of the own channels (see recordStats).
+	stats *chat.ChatStats
+
 	// YouTube watchers, keyed by channel handle / UC-id. Each watcher
 	// runs a LiveDetector + (when live) an InnerTube chat poller. The
 	// cancel func tears down both.
@@ -275,6 +293,7 @@ func NewApp() *App {
 		liveStatus:          make(map[string]bool),
 		ownActive:           make(map[string]ChannelRef),
 		helixClients:        make(map[string]helixEntry),
+		stats:               chat.NewChatStats(),
 		ytWatchers:          make(map[string]context.CancelFunc),
 		ytClients:           make(map[string]*youtube.InnerTubeClient),
 		ytLive:              make(map[string]ytLiveInfo),
@@ -533,6 +552,10 @@ func (a *App) refreshTokenSync() bool {
 	}
 	a.cfg.AccessToken = token.AccessToken
 	a.cfg.RefreshToken = token.RefreshToken
+	if a.esClient != nil {
+		// EventSub captured the old token when it was started.
+		a.esClient.SetAccessToken(token.AccessToken)
+	}
 	a.mu.Unlock()
 	a.saveTwitchTokens()
 	log.Printf("[AUTH] Token refreshed successfully")
@@ -649,6 +672,7 @@ func (a *App) liveStatusLoop() {
 					"channel": ch,
 					"live":    isLive,
 				})
+				a.syncOwnEventSub()
 			}
 		}
 	}
@@ -859,6 +883,7 @@ func (a *App) emitMessage(channel string, msg chat.Message) {
 	if a.ctx == nil {
 		return
 	}
+	a.recordStats(channel, msg)
 	m := a.chatToMap(channel, msg)
 	// Persist chat-like messages plus moderation tombstones; Append
 	// filters by type (see historyPersistTypes) and skips system /
@@ -1319,6 +1344,7 @@ func (a *App) checkAndEmitLive(channel string) {
 	a.mu.Lock()
 	a.liveStatus[channel] = isLive
 	a.mu.Unlock()
+	a.syncOwnEventSub()
 	if a.ctx != nil {
 		runtime.EventsEmit(a.ctx, "liveStatus", map[string]interface{}{
 			"channel": channel,
@@ -1928,6 +1954,7 @@ func (a *App) Logout() {
 	}
 	a.mu.Unlock()
 	a.syncOwnChannels() // no login, no own Twitch channel
+	a.stats.Reset()
 }
 
 // SendMessage sends a chat message to a specific channel via Twitch's

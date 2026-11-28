@@ -51,6 +51,8 @@ const onlyLiveCheckbox = document.getElementById('onlyLiveCheckbox');
 const ownModeSelect = document.getElementById('ownModeSelect');
 const ownAlwaysCheckbox = document.getElementById('ownAlwaysCheckbox');
 const ownYouTubeInput = document.getElementById('ownYouTubeInput');
+const ownActivityCheckbox = document.getElementById('ownActivityCheckbox');
+const ownStatsCheckbox = document.getElementById('ownStatsCheckbox');
 const liveNotifyCheckbox = document.getElementById('liveNotifyCheckbox');
 const autostartRow = document.getElementById('autostartRow');
 const autostartCheckbox = document.getElementById('autostartCheckbox');
@@ -922,6 +924,7 @@ function layoutPanes() {
     }
     splitDivider.title = i18n.t('splitDividerTitle');
   }
+  updateOwnPanel();
 }
 i18n.onLocaleChange(layoutPanes);
 
@@ -1193,6 +1196,8 @@ function applyOwnChannels(data) {
   ownMode = data.ownChannelMode || OWN_MODE_TAB;
   ownAlways = !!data.ownChannelAlways;
   ownYouTube = data.ownYouTube || '';
+  ownActivity = !!data.ownActivity;
+  ownStats = !!data.ownStats;
   const listed = new Set(Array.isArray(data.channels) ? data.channels : []);
   const next = new Set(data.ownChannels);
   for (const ch of ownChannels) {
@@ -1230,6 +1235,7 @@ function ownChannelsChanged() {
     if (ownMode === OWN_MODE_SPLIT) openOwnSplit(appeared[0]);
   }
   applyOnlyLiveFilter();
+  updateOwnPanel();
 }
 
 // Split mode: two own chats (Twitch + YouTube) go side by side; a single
@@ -1565,6 +1571,21 @@ async function renderMessage(msg) {
     return;
   }
   if (type === 'join' || type === 'part') return;
+  if (type === 'redemption') {
+    // Channel-points redemption (EventSub, own channel): "Max redeemed
+    // Hydrate · 500 points". Text the viewer typed for the reward arrives
+    // as its own chat message, so it is not repeated here.
+    div.classList.add('redemption');
+    div.dataset.user = (msg.username || '').toLowerCase();
+    div.appendChild(el('span', { class: 'redemption-icon' }, '🎁 '));
+    div.appendChild(el('span', { class: 'redemption-text' },
+      i18n.t('redeemed', { user: msg.displayName || msg.username || '?', reward: msg.rewardTitle || '?' })));
+    if (msg.rewardCost > 0) {
+      div.appendChild(el('span', { class: 'redemption-cost' }, ' · ' + i18n.t('redeemedCost', { n: msg.rewardCost.toLocaleString() })));
+    }
+    appendAndScroll(state, div);
+    return;
+  }
   if (type === 'sub' || type === 'giftsub' || type === 'raid' || type === 'announcement') {
     // Sub tier (msg-param-sub-plan): tier 2/3 get a shimmering card,
     // tier 1 / Prime a small badge. Gift bombs show the count.
@@ -1984,6 +2005,11 @@ async function openSettings() {
   ownModeSelect.value = ownMode;
   ownAlwaysCheckbox.checked = ownAlways;
   ownYouTubeInput.value = ownYouTube;
+  ownActivityCheckbox.checked = ownActivity;
+  ownStatsCheckbox.checked = ownStats;
+  statsIgnoredStatus.textContent = '';
+  timeoutPresetsStatus.textContent = '';
+  loadStatsIgnored();
   if (liveNotifyCheckbox) liveNotifyCheckbox.checked = liveNotificationsEnabled;
   if (showTimestampsCheckbox) showTimestampsCheckbox.checked = !document.body.classList.contains('no-ts');
   // Autostart toggle: only show the row on Windows
@@ -2205,6 +2231,9 @@ function closeSettings() {
   const youTube = ownYouTubeInput.value.trim();
   if (ownModeSelect.value !== ownMode || ownAlwaysCheckbox.checked !== ownAlways || youTube !== ownYouTube) {
     window.go.main.App.SetOwnChannel(ownModeSelect.value, ownAlwaysCheckbox.checked, youTube);
+  }
+  if (ownActivityCheckbox.checked !== ownActivity || ownStatsCheckbox.checked !== ownStats) {
+    window.go.main.App.SetOwnFeatures(ownActivityCheckbox.checked, ownStatsCheckbox.checked);
   }
 }
 
@@ -2689,6 +2718,293 @@ document.getElementById('timeoutPresetsSave').addEventListener('click', async ()
   timeoutPresetsStatus.textContent = i18n.t('saved');
 });
 
+// === Own channel panel ===
+// Activity feed and chat stats of the user's own stream, in a panel to
+// the right of the chat. Both are optional and off by default (Settings
+// -> My own channel); the panel only shows while an own channel is on
+// screen. Ported from StreamerChat.
+const ACTIVITY_CAP = 500;       // events kept in the feed
+const STATS_POLL_MS = 3000;     // while the stats pane is visible
+let ownActivity = false;
+let ownStats = false;
+let ownPanelTab = 'activity';
+
+// The chat area and the panel share one row.
+const mainRow = el('div', { class: 'main-row' });
+chatArea.parentNode.insertBefore(mainRow, chatArea);
+const activityTabBtn = el('button', { class: 'own-panel-tab', 'data-tab': 'activity' });
+const statsTabBtn = el('button', { class: 'own-panel-tab', 'data-tab': 'stats' });
+const activityListEl = el('div', { class: 'own-panel-pane', id: 'activityList' });
+const statsTopEl = el('div', { class: 'stats-top' });
+const statsSummaryEl = el('div', { class: 'stats-summary' });
+const statsTitleEl = el('span');
+const statsResetBtn = el('button', { class: 'stats-reset' }, '↺');
+const statsPaneEl = el('div', { class: 'own-panel-pane' },
+  el('div', { class: 'stats-head' }, statsTitleEl, statsResetBtn), statsTopEl, statsSummaryEl);
+const ownPanelEl = el('aside', { class: 'own-panel hidden' },
+  el('div', { class: 'own-panel-tabs' }, activityTabBtn, statsTabBtn), activityListEl, statsPaneEl);
+mainRow.append(chatArea, ownPanelEl);
+
+function ownPanelVisible() { return !ownPanelEl.classList.contains('hidden'); }
+function statsVisible() { return ownPanelVisible() && ownPanelTab === 'stats' && !document.hidden; }
+
+// Shows the panel while an own channel is on screen and a feature is on.
+function updateOwnPanel() {
+  const onScreen = [...ownChannels].some(isChannelVisible);
+  const show = onScreen && (ownActivity || ownStats);
+  ownPanelEl.classList.toggle('hidden', !show);
+  if (!show) return;
+  if (ownPanelTab === 'activity' && !ownActivity) ownPanelTab = 'stats';
+  if (ownPanelTab === 'stats' && !ownStats) ownPanelTab = 'activity';
+  activityTabBtn.classList.toggle('hidden', !ownActivity);
+  statsTabBtn.classList.toggle('hidden', !ownStats);
+  activityTabBtn.classList.toggle('active', ownPanelTab === 'activity');
+  statsTabBtn.classList.toggle('active', ownPanelTab === 'stats');
+  activityListEl.classList.toggle('hidden', ownPanelTab !== 'activity');
+  statsPaneEl.classList.toggle('hidden', ownPanelTab !== 'stats');
+  activityTabBtn.textContent = i18n.t('activityTab') + (activityCount ? ` (${activityCount})` : '');
+  statsTabBtn.textContent = i18n.t('statsTab');
+  statsTitleEl.textContent = i18n.t('statsTitle');
+  statsResetBtn.title = i18n.t('statsResetTitle');
+  if (!activityCount) activityListEl.replaceChildren(el('div', { class: 'own-panel-empty' }, i18n.t('activityEmpty')));
+  if (ownPanelTab === 'stats') refreshStats();
+}
+for (const btn of [activityTabBtn, statsTabBtn]) {
+  btn.addEventListener('click', () => { ownPanelTab = btn.dataset.tab; updateOwnPanel(); });
+}
+i18n.onLocaleChange(() => { updateOwnPanel(); renderStats(); });
+
+// --- Activity feed ---
+// Each event type gets an icon + a header line + optional detail
+// (formatActivity -> {icon, action, detail}).
+let activityCount = 0;
+function formatActivity(ev) {
+  const meta = ev.meta || {};
+  switch (ev.type) {
+    case 'follow':
+      return { icon: '❤', action: 'followed', detail: '' };
+    case 'subscribe':
+      return {
+        icon: '★',
+        action: meta.isGift ? `got a gifted ${tierLabel(meta.tier)} sub` : `subscribed (${tierLabel(meta.tier)})`,
+        detail: '',
+      };
+    case 'resub': {
+      const months = meta.cumulativeMonths ? `${meta.cumulativeMonths}mo total` : '';
+      const streak = meta.streakMonths ? `, ${meta.streakMonths}mo streak` : '';
+      return {
+        icon: '★',
+        action: `resubbed (${tierLabel(meta.tier)})${months || streak ? ' — ' + months + streak : ''}`,
+        detail: ev.message || '',
+      };
+    }
+    case 'gift':
+      return {
+        icon: '🎁',
+        action: `gifted ${meta.total || '?'} × ${tierLabel(meta.tier)} sub${meta.total > 1 ? 's' : ''}`,
+        detail: meta.cumulativeTotal ? `${meta.cumulativeTotal} total gifted in this channel` : '',
+      };
+    case 'raid':
+      return { icon: '⚔', action: `raided with ${meta.viewers || 0} viewers`, detail: '' };
+    case 'cheer':
+      return { icon: '💎', action: `cheered ${meta.bits || 0} bits`, detail: ev.message || '' };
+    case 'reward':
+      return {
+        icon: '◆',
+        action: `redeemed ${meta.reward || 'a reward'}${meta.cost ? ` (${meta.cost} pts)` : ''}`,
+        detail: ev.message || '',
+      };
+    case 'power_up': {
+      const names = { gigantify_an_emote: 'Gigantify', message_effect: 'Message Effect', celebration: 'Celebration' };
+      const what = meta.powerUp === 'custom' ? (meta.title || 'Custom Power-up') : (names[meta.powerUp] || 'Power-up');
+      const emote = meta.emoteName ? ` (${meta.emoteName})` : '';
+      return { icon: '⚡', action: `used ${what}${emote} — ${meta.bits || 0} bits`, detail: ev.message || '' };
+    }
+    case 'hype_train': {
+      const phase = meta.phase || '';
+      if (phase === 'end') {
+        return { icon: '🚂', action: `hype train ended at level ${meta.level || '?'}`, detail: '' };
+      }
+      if (phase === 'begin') {
+        return { icon: '🚂', action: `hype train started (level ${meta.level || 1})`, detail: '' };
+      }
+      const goal = meta.goal || 1, prog = meta.progress || 0;
+      const pct = Math.min(100, Math.round((prog / goal) * 100));
+      return { icon: '🚂', action: `hype train level ${meta.level || '?'} — ${pct}%`, detail: '' };
+    }
+    default:
+      return { icon: '•', action: ev.type, detail: '' };
+  }
+}
+function tierLabel(t) {
+  return ({ '1000': 'T1', '2000': 'T2', '3000': 'T3', 'Prime': 'Prime' }[t] || t || 'T1');
+}
+function tierLabel(t) {
+  return ({ '1000': 'T1', '2000': 'T2', '3000': 'T3', 'Prime': 'Prime' }[t] || t || 'T1');
+}
+function addActivity(ev) {
+  if (!ev || !ownActivity) return;
+  if (!activityCount) activityListEl.replaceChildren(); // the "nothing yet" line
+  // Follow the newest event only if the user is at the bottom already.
+  const nearBottom = activityListEl.scrollHeight - activityListEl.scrollTop - activityListEl.clientHeight < 60;
+  const { icon, action, detail } = formatActivity(ev);
+  const d = new Date(ev.timestamp || Date.now());
+  const tsStr = [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
+  const row = el('div', { class: 'activity-row', 'data-etype': ev.type },
+    el('div', { class: 'activity-head' },
+      el('span', { class: 'activity-icon' }, icon),
+      el('span', { class: 'activity-user' }, ev.user || ''),
+      el('span', { class: 'activity-action' }, ' ' + action),
+      el('span', { class: 'activity-ts' }, tsStr)));
+  if (detail) row.appendChild(el('div', { class: 'activity-detail' }, detail));
+  activityListEl.appendChild(row);
+  activityCount++;
+  while (activityListEl.childElementCount > ACTIVITY_CAP) {
+    activityListEl.removeChild(activityListEl.firstChild);
+    activityCount--;
+  }
+  activityTabBtn.textContent = i18n.t('activityTab') + ` (${activityCount})`;
+  if (nearBottom) activityListEl.scrollTop = activityListEl.scrollHeight;
+}
+
+// --- Chat stats ---
+// The backend counts the chat lines of the own channels and leaves bots
+// out when the snapshot is taken. Polled only while the pane is visible.
+let lastStats = null;
+let statsReq = 0; // drops a slow reply that a newer request (or reset) overtook
+async function refreshStats() {
+  const req = ++statsReq;
+  try {
+    const snap = await window.go.main.App.GetChatStats();
+    if (req !== statsReq) return;
+    lastStats = snap;
+    renderStats();
+  } catch (e) {
+    console.error('stats refresh failed', e);
+  }
+}
+function renderStats() {
+  const snap = lastStats;
+  if (!snap) { statsTopEl.replaceChildren(); statsSummaryEl.replaceChildren(); return; }
+  const top = Array.isArray(snap.top) ? snap.top : [];
+  if (top.length === 0) {
+    statsTopEl.replaceChildren(el('div', { class: 'stats-empty' }, i18n.t('statsEmpty')));
+  } else {
+    const max = Math.max(1, top[0].messages || 0);
+    statsTopEl.replaceChildren(...top.map((c, i) => {
+      const name = c.displayName || c.username;
+      const yt = c.platform === 'youtube';
+      const row = el('div', { class: 'stats-row' },
+        el('span', { class: 'stats-rank' }, String(i + 1)),
+        el('span', { class: 'stats-platform ' + (yt ? 'yt' : 'tw') }, yt ? 'YT' : 'TW'),
+        el('span', { class: 'stats-name', title: name }, name),
+        el('span', { class: 'stats-count' }, String(c.messages)),
+        el('div', { class: 'stats-bar' }, el('div', { class: 'stats-bar-fill', style: 'width:' + Math.round((c.messages / max) * 100) + '%' })));
+      // The card belongs to the own channel of the chatter's platform.
+      const channel = [...ownChannels].find(ch => parseChannelKey(ch).platform === c.platform);
+      if (channel) row.onclick = () => openUserCard(channel, c.username, c.userId);
+      return row;
+    }));
+  }
+  const since = new Date(snap.since);
+  const lines = [
+    i18n.t('statsSummary', { msgs: snap.messages || 0, chatters: snap.chatters || 0 }),
+    i18n.t('statsSince', { time: String(since.getHours()).padStart(2, '0') + ':' + String(since.getMinutes()).padStart(2, '0') }),
+  ];
+  if (snap.ignoredMessages > 0) lines.push(i18n.t('statsBotsHidden', { n: snap.ignoredMessages }));
+  statsSummaryEl.replaceChildren(...lines.map(l => el('div', null, l)));
+}
+statsResetBtn.addEventListener('click', async () => {
+  statsReq++; // a poll already in flight must not paint the old numbers back
+  try { await window.go.main.App.ResetChatStats(); } catch (e) { console.error('stats reset failed', e); }
+  refreshStats();
+});
+setInterval(() => { if (statsVisible()) refreshStats(); }, STATS_POLL_MS);
+document.addEventListener('visibilitychange', () => { if (statsVisible()) refreshStats(); });
+
+// Settings: users hidden from the stats (bots).
+const statsIgnoredInput = document.getElementById('statsIgnoredInput');
+const statsIgnoredStatus = document.getElementById('statsIgnoredStatus');
+async function loadStatsIgnored() {
+  try {
+    const list = await window.go.main.App.GetStatsIgnoredUsers();
+    statsIgnoredInput.value = Array.isArray(list) ? list.join(', ') : '';
+  } catch (e) { console.error('load stats ignore list failed', e); }
+}
+document.getElementById('statsIgnoredSave').addEventListener('click', async () => {
+  let err = '';
+  try { err = await window.go.main.App.SetStatsIgnoredUsers(statsIgnoredInput.value); } catch (e) { err = String(e); }
+  statsIgnoredStatus.classList.toggle('error', !!err);
+  if (err) { statsIgnoredStatus.textContent = err; return; }
+  await loadStatsIgnored();
+  statsIgnoredStatus.textContent = i18n.t('saved');
+  if (statsVisible()) refreshStats();
+});
+
+// === AutoMod queue ===
+// Messages AutoMod held in the own channel (EventSub) show as a card in
+// that chat with Approve / Deny. An update resolves the card - also when
+// another moderator acted or the message expired; it stays, greyed out.
+const AUTOMOD_KEEP = 200;
+const automodItems = new Map(); // messageId -> { status, card }
+
+function automodReasonText(h) {
+  if (h.reason === 'blocked_term') return i18n.t('automodBlockedTerm');
+  if (h.reason === 'blocked_link') return i18n.t('automodBlockedLink');
+  const cat = h.category ? String(h.category) : 'AutoMod';
+  return h.level ? `${cat} · ${i18n.t('automodLevel', { n: h.level })}` : cat;
+}
+
+function addAutomodHold(h) {
+  const state = h && channels.get(h.channel);
+  if (!state || !h.messageId || automodItems.has(h.messageId)) return;
+  const card = el('div', { class: 'msg automod-card automod-in-chat' });
+  card.dataset.type = 'automod';
+  card.dataset.user = (h.login || '').toLowerCase();
+  card.appendChild(el('div', { class: 'automod-head' },
+    el('span', { class: 'automod-shield' }, '🛡 '),
+    el('span', { class: 'automod-title' }, i18n.t('automodHeld', { user: h.user || h.login || '?' })),
+    el('span', { class: 'automod-reason' }, automodReasonText(h))));
+  card.appendChild(el('div', { class: 'automod-text' }, h.text || ''));
+  const allow = el('button', { class: 'btn automod-allow' }, '✓ ' + i18n.t('automodAllow'));
+  const deny = el('button', { class: 'btn automod-deny' }, '✕ ' + i18n.t('automodDeny'));
+  const actions = el('div', { class: 'automod-actions' }, allow, deny);
+  const act = async (ok) => {
+    allow.disabled = deny.disabled = true;
+    let err = '';
+    try { err = await window.go.main.App.AutoModAction(h.messageId, ok); } catch (e) { err = String(e); }
+    if (err) {
+      allow.disabled = deny.disabled = false;
+      actions.title = err;
+      modResultLine(h.channel, 'AutoMod: ' + err);
+      return;
+    }
+    resolveAutomod(h.messageId, ok ? 'approved' : 'denied', '');
+  };
+  allow.addEventListener('click', () => act(true));
+  deny.addEventListener('click', () => act(false));
+  card.appendChild(actions);
+  automodItems.set(h.messageId, { status: 'pending', card });
+  while (automodItems.size > AUTOMOD_KEEP) automodItems.delete(automodItems.keys().next().value);
+  // Through the render queue, so the card lands in arrival order
+  // relative to chat messages that are still being rendered.
+  const prev = renderQueues.get(h.channel) || Promise.resolve();
+  renderQueues.set(h.channel, prev.then(() => appendAndScroll(state, card)));
+  markUnread(h.channel, true);
+}
+
+function resolveAutomod(messageId, status, moderator) {
+  const it = automodItems.get(messageId);
+  if (!it || it.status !== 'pending') return;
+  it.status = status;
+  const label = status === 'approved' ? '✓ ' + i18n.t('automodApproved')
+    : status === 'denied' ? '✕ ' + i18n.t('automodDenied')
+    : '⌛ ' + i18n.t('automodExpired');
+  it.card.classList.add('automod-resolved', 'automod-' + status);
+  it.card.querySelector('.automod-actions').replaceChildren(
+    el('span', { class: 'automod-result' }, label + (moderator ? ' · ' + moderator : '')));
+}
+
 // === @username autocomplete ===
 // Floating popup anchored above the input. Triggered when the word at the
 // caret starts with '@'. Tab or Enter accepts, ArrowUp/Down navigate,
@@ -2953,6 +3269,11 @@ function setupEvents() {
   });
 
   window.runtime.EventsOn('ownChannels', applyOwnChannels);
+  window.runtime.EventsOn('activity', addActivity);
+  window.runtime.EventsOn('automodHold', addAutomodHold);
+  window.runtime.EventsOn('automodUpdate', (u) => {
+    if (u && u.messageId) resolveAutomod(u.messageId, u.status || 'expired', u.moderator || '');
+  });
 
   window.runtime.EventsOn('liveStatus', (data) => {
     setLiveStatus(data.channel, !!data.live);

@@ -1,3 +1,24 @@
+2026-11-29 01:00 - ChatHub: activity feed, chat stats and AutoMod for the own channel
+  (ported from StreamerChat).
+
+  - Activity feed (follows, subs, gifts, raids, bits, redemptions, hype
+    train) and chat stats (top 5 chatters without bots, totals, reset)
+    show in a panel to the right of the chat while an own channel is on
+    screen. Both are optional and OFF by default: Settings -> General ->
+    "My own channel". The stats ignore list is editable there too.
+  - AutoMod: messages held in the own channel show as a card in that
+    chat with Approve / Deny; resolved cards stay, greyed out.
+  - Channel-points redemptions show as a chat line in the own channel.
+  - EventSub (own_events.go) only runs while the own Twitch channel is
+    live or set to "always show", so viewers who never stream do not
+    open it. A refreshed token is pushed into the running connection.
+  - Stats count the own channels only (Twitch + YouTube) and only while
+    the stats are on. Config: activity_feed, chat_stats,
+    stats_ignored_users.
+  - Tests: TestMain points the config location at a temp dir. A test
+    that saves the config would otherwise overwrite the developer's
+    real ChatHub config.
+
 2026-11-29 00:56 - ChatHub: mod tools (ported from StreamerChat).
 
   - The user card shows moderation buttons in Twitch channels where you

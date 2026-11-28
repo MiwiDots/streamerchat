@@ -140,6 +140,21 @@
           <span data-i18n="ownAlways">Also show while I am not live</span>
         </label>
         <input class="modal-input" type="text" id="ownYouTubeInput" data-i18n-placeholder="ownYouTubePlaceholder" placeholder="My YouTube channel (@handle), optional" autocomplete="off">
+        <label class="checkbox-row">
+          <input type="checkbox" id="ownActivityCheckbox">
+          <span data-i18n="ownActivity">Activity feed (follows, subs, raids, bits, redemptions)</span>
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="ownStatsCheckbox">
+          <span data-i18n="ownStats">Chat stats (most active chatters)</span>
+        </label>
+        <p class="hint settings-hint" data-i18n="ownExtrasHint">Both appear in a panel next to your own chat.</p>
+        <label data-i18n="statsIgnoredLabel">Hidden from the stats (bots), comma separated. Empty = default list:</label>
+        <div class="settings-row">
+          <input class="modal-input" id="statsIgnoredInput" type="text" autocomplete="off" style="margin-bottom:0;flex:1;">
+          <button class="btn" id="statsIgnoredSave" data-i18n="save">Save</button>
+        </div>
+        <p class="hint settings-hint settings-status" id="statsIgnoredStatus"></p>
       </div>
     </div>
     <div class="settings-pane" data-pane="notifications">

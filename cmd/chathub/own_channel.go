@@ -78,6 +78,8 @@ func (a *App) ownChannelStateLocked() map[string]interface{} {
 		"ownChannelMode":   normalizeOwnMode(a.cfg.OwnChannelMode),
 		"ownChannelAlways": a.cfg.OwnChannelAlways,
 		"ownYouTube":       a.cfg.OwnYouTube,
+		"ownActivity":      a.cfg.ActivityFeed,
+		"ownStats":         a.cfg.ChatStats,
 		"channels":         append([]string(nil), a.cfg.Channels...),
 	}
 }
@@ -140,6 +142,7 @@ func (a *App) syncOwnChannels() {
 	for _, ref := range start {
 		a.startChannelWatcher(ref)
 	}
+	a.syncOwnEventSub()
 	if a.ctx != nil {
 		runtime.EventsEmit(a.ctx, "ownChannels", state)
 	}

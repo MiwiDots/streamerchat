@@ -1143,3 +1143,153 @@ img.emote.giant-emote { height: 112px; width: auto; vertical-align: bottom; }
 .tfm-item.active { color: #fff; }
 .tfm-check { width: 1em; color: #9146ff; font-weight: bold; }
 .tfm-sep { height: 1px; margin: 4px 2px; background: #333; }
+
+/* === Own channel panel: activity feed and chat stats next to the own chat. === */
+.main-row { flex: 1; display: flex; min-width: 0; min-height: 0; }
+.own-panel {
+  width: 280px;
+  flex: 0 0 280px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid #222;
+  background: #101018;
+}
+.own-panel.hidden { display: none; }
+.own-panel-tabs { display: flex; align-items: center; border-bottom: 1px solid #222; }
+.own-panel-tab {
+  flex: 1;
+  padding: 6px 8px;
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: #888;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: bold;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.own-panel-tab.hidden { display: none; }
+.own-panel-tab:hover { color: #ccc; }
+.own-panel-tab.active { color: #fff; border-bottom-color: #9146ff; }
+.own-panel-pane { flex: 1; overflow-y: auto; min-height: 0; font-size: 12px; }
+.own-panel-pane.hidden { display: none; }
+.own-panel-empty { color: #777; font-size: 12px; padding: 10px; }
+.stats-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 0; color: #aaa; font-weight: bold; }
+.stats-platform { font-size: 10px; font-weight: bold; }
+.stats-platform.tw { color: #9146ff; }
+.stats-platform.yt { color: #ff0000; }
+.activity-row {
+  padding: 6px 10px;
+  border-left: 3px solid transparent;
+  border-bottom: 1px solid #1a1a24;
+  font-size: 12px;
+  line-height: 1.35;
+  cursor: default;
+}
+.activity-row:hover { background: #14141c; }
+.activity-head { display: flex; align-items: baseline; gap: 6px; }
+.activity-icon {
+  font-size: 14px;
+  line-height: 1;
+  width: 16px;
+  text-align: center;
+}
+.activity-user { font-weight: bold; color: #eee; }
+.activity-action { color: #aaa; }
+.activity-ts { color: #555; font-size: 10px; margin-left: auto; font-variant-numeric: tabular-nums; }
+.activity-detail {
+  color: #bbb;
+  margin-top: 3px;
+  padding-left: 22px;
+  word-break: break-word;
+}
+
+/* Per-type accent color on the left border so you can scan the
+   feed at a glance. Chose warm tones for hype/bits/gift and cool
+   for follow/sub/raid — mirrors Twitch's own conventions. */
+.activity-row[data-etype="follow"]    { border-left-color: #ff6b9d; }
+.activity-row[data-etype="subscribe"] { border-left-color: #9146ff; }
+.activity-row[data-etype="resub"]     { border-left-color: #b48eff; }
+.activity-row[data-etype="gift"]      { border-left-color: #ff8f2e; }
+.activity-row[data-etype="raid"]      { border-left-color: #00c8ff; }
+.activity-row[data-etype="cheer"]     { border-left-color: #ffd23f; }
+.activity-row[data-etype="reward"]    { border-left-color: #4ade80; }
+.activity-row[data-etype="hype_train"] { border-left-color: #ff4500; }
+.automod-card {
+  border: 1px solid #5a4a1a;
+  border-left: 3px solid #ff9f1a;
+  background: rgba(255, 159, 26, 0.08);
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin: 4px 0;
+  font-size: 12px;
+}
+.automod-in-chat { font-size: var(--chat-font-size, 14px); }
+.automod-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.automod-title { font-weight: 700; color: #ffc46b; }
+.automod-reason { color: #b79a6a; font-size: 0.85em; }
+.automod-text { color: #eee; margin: 4px 0 6px; word-wrap: break-word; }
+.automod-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.automod-actions .btn {
+  flex: 0 0 auto;          /* don't stretch across the chat */
+  width: auto;
+  white-space: nowrap;     /* keep icon + label on one line in the sidebar */
+  padding: 3px 10px;
+  font-size: 12px;
+}
+.automod-allow { background: #1f6f3f; border-color: #2a8a50; color: #fff; }
+.automod-deny { background: #7a2323; border-color: #9a2c2c; color: #fff; }
+.automod-resolved { opacity: 0.55; }
+.automod-result { color: #b5b5c5; font-weight: 600; }
+.automod-empty { color: #777; font-size: 12px; padding: 10px 4px; }
+.stats-reset {
+  background: transparent;
+  border: none;
+  color: #888;
+  cursor: pointer;
+  font-size: 14px;
+  padding: 0 2px;
+}
+.stats-reset:hover { color: #00bfff; }
+.stats-top { padding: 4px 0; }
+.stats-row {
+  display: grid;
+  grid-template-columns: 1.2em auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 6px;
+  padding: 4px 6px;
+  border-radius: 2px;
+  cursor: pointer;
+}
+.stats-row:hover { background: rgba(145, 70, 255, 0.15); }
+.stats-rank { color: #888; font-weight: bold; text-align: right; }
+.stats-row:first-child .stats-rank { color: #ffd23f; }
+.stats-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stats-count { color: #00bfff; font-weight: bold; font-variant-numeric: tabular-nums; }
+.stats-bar {
+  grid-column: 2 / -1;
+  height: 3px;
+  margin-top: 3px;
+  background: #23232f;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.stats-bar-fill { height: 100%; background: #9146ff; }
+.stats-empty { color: #777; font-size: 12px; padding: 10px 4px; }
+.stats-summary {
+  border-top: 1px solid #333;
+  margin: 4px 6px 0;
+  padding-top: 6px;
+  color: #888;
+  font-size: 11px;
+  line-height: 1.6;
+}
+.msg.redemption {
+  border-left: 3px solid #5c9dff;
+  padding-left: 6px;
+  color: #8fbcff;
+}
+.redemption-text { font-weight: 600; }
+.redemption-cost { color: #6f8fb8; }
