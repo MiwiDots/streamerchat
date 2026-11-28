@@ -127,6 +127,20 @@
         </label>
         <p class="hint autostart-hint hidden" id="autostartHint"></p>
       </div>
+      <div class="settings-section">
+        <label data-i18n="ownChannel">My own channel</label>
+        <p class="hint settings-hint" data-i18n="ownChannelHint">Your Twitch channel (the one you are logged in as) and your YouTube channel appear at the end of the tab bar while you are live.</p>
+        <select class="modal-input" id="ownModeSelect">
+          <option value="tab" data-i18n="ownModeTab">As tabs at the end</option>
+          <option value="split" data-i18n="ownModeSplit">In the split view</option>
+          <option value="off" data-i18n="ownModeOff">Off</option>
+        </select>
+        <label class="checkbox-row">
+          <input type="checkbox" id="ownAlwaysCheckbox">
+          <span data-i18n="ownAlways">Also show while I am not live</span>
+        </label>
+        <input class="modal-input" type="text" id="ownYouTubeInput" data-i18n-placeholder="ownYouTubePlaceholder" placeholder="My YouTube channel (@handle), optional" autocomplete="off">
+      </div>
     </div>
     <div class="settings-pane" data-pane="notifications">
       <div class="settings-section">

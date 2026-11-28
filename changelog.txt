@@ -1,3 +1,24 @@
+2026-11-29 00:44 - ChatHub: own channel tabs (first step of merging StreamerChat in).
+
+  - The Twitch channel you are logged in as and a YouTube channel named
+    in Settings are your "own channels". They are watched without being
+    in the channel list (own_channel.go: syncOwnChannels on startup,
+    login, logout and settings changes).
+  - Their tabs are pinned to the end of the bar (no close button, not
+    draggable, new tabs go before them) and only show while the stream
+    is live. An own tab that is open stays until you leave it. Hidden
+    own tabs produce no unread badge, sound or "went live" notification.
+  - Settings -> General -> "My own channel": as tabs at the end
+    (default), in the split view, or off; "also show while I am not
+    live"; YouTube handle (a pasted channel URL is reduced to the handle).
+  - Split mode: when the own channels show up, Twitch and YouTube open
+    side by side; a single own channel opens next to the current chat.
+  - A channel that is both in the list and own follows the own rule.
+  - Config: own_channel_mode, own_channel_always, own_youtube. The
+    "ready" event now carries the full initial state.
+  - Fix: a "ready" event without split data no longer resets the saved
+    split ratio.
+
 2026-11-29 00:35 - ChatHub: chat typography matches StreamerChat.
 
   - Timestamps scale with the chat font size (were fixed 12px, #555 ->

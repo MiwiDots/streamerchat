@@ -345,6 +345,11 @@ html, body {
 /* The search bar floats over the focused half only. */
 .chat-area.split.focus-left > .chat-search { top: calc(var(--split-head-h) + 6px); right: calc(100% - var(--split) + 14px); }
 .chat-area.split.focus-right > .chat-search { top: calc(var(--split-head-h) + 6px); left: calc(var(--split) + 14px); }
+/* Own channels: pinned to the end, cannot be closed or moved. */
+.tab.own { border-left: 1px solid #3a2a5a; cursor: pointer; }
+.tab.own .tab-close { display: none; }
+.tab.own .channel-name::after { content: ' \2605'; color: #9146ff; font-weight: normal; }
+.settings-hint { font-size: 11px; color: #888; margin: 0 0 8px; }
 /* Tab of the chat in the other half. */
 .tab.in-split { color: #ccc; border-bottom: 2px solid #4a4a5a; margin-bottom: -1px; }
 

@@ -48,6 +48,9 @@ const settingsModalBg = document.getElementById('settingsModalBg');
 const highlightInput = document.getElementById('highlightInput');
 const soundSelect = document.getElementById('soundSelect');
 const onlyLiveCheckbox = document.getElementById('onlyLiveCheckbox');
+const ownModeSelect = document.getElementById('ownModeSelect');
+const ownAlwaysCheckbox = document.getElementById('ownAlwaysCheckbox');
+const ownYouTubeInput = document.getElementById('ownYouTubeInput');
 const liveNotifyCheckbox = document.getElementById('liveNotifyCheckbox');
 const autostartRow = document.getElementById('autostartRow');
 const autostartCheckbox = document.getElementById('autostartCheckbox');
@@ -233,6 +236,7 @@ function persistTabOrder() {
 
 function setupTabDrag(tab, channel) {
   tab.addEventListener('dragstart', (e) => {
+    if (ownChannels.has(channel)) { e.preventDefault(); return; } // pinned
     hideTabPreview(true);
     draggingChannel = channel;
     tab.classList.add('dragging');
@@ -247,7 +251,7 @@ function setupTabDrag(tab, channel) {
     persistTabOrder();
   });
   tab.addEventListener('dragover', (e) => {
-    if (!draggingChannel || draggingChannel === channel) return;
+    if (!draggingChannel || draggingChannel === channel || ownChannels.has(channel)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
     tab.classList.add('drag-over');
@@ -784,7 +788,8 @@ function addChannelTab(channel) {
   attachTabPreview(tab, channel);
   setupTabDrag(tab, channel);
 
-  tabBar.insertBefore(tab, tabAddBtn);
+  // Own channels stay at the very end: everything else goes before them.
+  tabBar.insertBefore(tab, tabBar.querySelector('.tab.own') || tabAddBtn);
 
   channels.set(channel, {
     chatViewEl, tabEl: tab, liveDotEl, unreadEl,
@@ -803,10 +808,8 @@ function addChannelTab(channel) {
     membershipSeen: false,
   });
 
+  if (!activeChannel && !isOwnHidden(channel)) switchToChannel(channel);
   applyOnlyLiveFilter();
-  emptyState.classList.add('hidden');
-
-  if (!activeChannel) switchToChannel(channel);
 
   // Load and render history (last 200 messages from disk)
   loadHistoryForChannel(channel);
@@ -832,9 +835,8 @@ function removeChannelTab(channel) {
     switchToChannel(other);
   } else if (activeChannel === channel) {
     activeChannel = null;
-    const first = channels.keys().next().value;
+    const first = firstSelectableChannel();
     if (first) switchToChannel(first);
-    else emptyState.classList.remove('hidden');
   }
   applyOnlyLiveFilter();
 }
@@ -1059,7 +1061,7 @@ async function refreshStreamMeta() {
 
 function markUnread(channel, isMention) {
   const state = channels.get(channel);
-  if (!state || isChannelVisible(channel)) return;
+  if (!state || isChannelVisible(channel) || isOwnHidden(channel)) return;
   state.unread++;
   state.unreadEl.textContent = state.unread > 99 ? '99+' : String(state.unread);
   state.unreadEl.classList.remove('hidden');
@@ -1079,6 +1081,12 @@ function setLiveStatus(channel, live) {
     state.liveDotEl.classList.remove('hidden');
   } else {
     state.liveDotEl.classList.add('hidden');
+  }
+  if (ownChannels.has(channel)) {
+    // Your own stream going live needs no sound and no notification;
+    // it makes the own-channel tab appear instead.
+    ownChannelsChanged();
+    return;
   }
   applyOnlyLiveFilter();
   // Beep on offline->live transitions AND on the first-seen-live case
@@ -1150,6 +1158,93 @@ function showLiveNotification(channel) {
 // "Only live" tab filter. The active tab always stays visible (hiding the
 // chat you are reading would be confusing); hidden tabs are counted in a
 // "+N offline" chip at the end of the bar that switches back to "all".
+// === Own channels ===
+// The chats of the user's own stream: the Twitch channel they are logged
+// in as and the YouTube channel named in Settings. The backend watches
+// them without them being in the channel list. Their tabs are pinned to
+// the end of the bar and only exist for the user while the stream is live
+// (or always, if they chose so) - for someone who never streams, a fixed
+// own-channel tab would only be in the way.
+const OWN_MODE_TAB = 'tab';     // tabs at the end of the bar
+const OWN_MODE_SPLIT = 'split'; // opened in the split view when they show up
+const OWN_MODE_OFF = 'off';
+let ownChannels = new Set();    // tab keys, in bar order
+let ownMode = OWN_MODE_TAB;
+let ownAlways = false;          // also show while offline
+let ownYouTube = '';
+const ownShownBefore = new Map(); // channel -> was shown at the last check
+
+function ownChannelShown(channel) {
+  return ownChannels.has(channel) && ownMode !== OWN_MODE_OFF && (ownAlways || !!liveStatus.get(channel));
+}
+// An own channel that is waiting for the stream: no tab, no unread, no sound.
+function isOwnHidden(channel) {
+  return ownChannels.has(channel) && !ownChannelShown(channel) && !isChannelVisible(channel);
+}
+function firstSelectableChannel() {
+  for (const ch of channels.keys()) if (!isOwnHidden(ch)) return ch;
+  return null;
+}
+
+// Applies the own-channel state from the backend: creates / removes the
+// tabs, marks them and moves them to the end.
+function applyOwnChannels(data) {
+  if (!data || !Array.isArray(data.ownChannels)) return;
+  ownMode = data.ownChannelMode || OWN_MODE_TAB;
+  ownAlways = !!data.ownChannelAlways;
+  ownYouTube = data.ownYouTube || '';
+  const listed = new Set(Array.isArray(data.channels) ? data.channels : []);
+  const next = new Set(data.ownChannels);
+  for (const ch of ownChannels) {
+    if (next.has(ch)) continue;
+    ownShownBefore.delete(ch);
+    // No longer own (logout, settings): the tab only stays if the user
+    // also has the channel in their list.
+    if (!listed.has(ch) && channels.has(ch)) {
+      ownChannels.delete(ch); // removeChannelTab must see it as a normal tab
+      removeChannelTab(ch);
+    }
+  }
+  ownChannels = next;
+  for (const ch of ownChannels) if (!channels.has(ch)) addChannelTab(ch);
+  for (const [ch, state] of channels) {
+    const own = ownChannels.has(ch);
+    state.tabEl.classList.toggle('own', own);
+    state.tabEl.draggable = !own;
+    if (own) tabBar.insertBefore(state.tabEl, tabAddBtn); // in own order, at the end
+  }
+  ownChannelsChanged();
+}
+
+// Run after anything that can show or hide an own channel (live status,
+// settings). Reacts to a channel that just showed up.
+function ownChannelsChanged() {
+  const appeared = [];
+  for (const ch of ownChannels) {
+    const shown = ownChannelShown(ch);
+    if (shown && !ownShownBefore.get(ch)) appeared.push(ch);
+    ownShownBefore.set(ch, shown);
+  }
+  if (appeared.length) {
+    if (!activeChannel) switchToChannel(appeared[0]);
+    if (ownMode === OWN_MODE_SPLIT) openOwnSplit(appeared[0]);
+  }
+  applyOnlyLiveFilter();
+}
+
+// Split mode: two own chats (Twitch + YouTube) go side by side; a single
+// one opens next to the chat you are in.
+function openOwnSplit(appeared) {
+  const shown = [...ownChannels].filter(ownChannelShown);
+  if (shown.length >= 2) {
+    split = { left: shown[0], right: shown[1] };
+    saveSplit();
+    switchToChannel(isChannelVisible(activeChannel) && shown.includes(activeChannel) ? activeChannel : shown[0]);
+  } else if (!isChannelVisible(appeared) || !split) {
+    openInSplit(appeared);
+  }
+}
+
 const tabHiddenChip = el('button', { class: 'tab-hidden-chip hidden' });
 tabHiddenChip.onclick = () => setOnlyShowLive(false);
 tabBar.appendChild(tabHiddenChip);
@@ -1157,10 +1252,14 @@ tabBar.appendChild(tabHiddenChip);
 function applyOnlyLiveFilter() {
   let hidden = 0;
   for (const [ch, state] of channels.entries()) {
-    const hide = onlyShowLive && !liveStatus.get(ch) && !isChannelVisible(ch);
+    // Own channels follow their own rule (see "Own channels") and are
+    // not counted as hidden: the chip only undoes the "only live" filter.
+    const own = ownChannels.has(ch);
+    const hide = !isChannelVisible(ch) && (own ? !ownChannelShown(ch) : (onlyShowLive && !liveStatus.get(ch)));
     state.tabEl.classList.toggle('hidden', hide);
-    if (hide) hidden++;
+    if (hide && !own) hidden++;
   }
+  emptyState.classList.toggle('hidden', !!activeChannel);
   tabHiddenChip.textContent = i18n.t('tabHiddenChip', { n: hidden });
   tabHiddenChip.title = i18n.t('tabHiddenChipTitle', { n: hidden });
   tabHiddenChip.classList.toggle('hidden', hidden === 0);
@@ -1204,7 +1303,7 @@ function openTabFilterMenu(x, y, channel) {
   } else if (channel && channel === activeChannel && !split) {
     // The tab you are in: offer the other channels to put beside it,
     // live ones first, at most SPLIT_MENU_MAX so the menu stays short.
-    const others = [...channels.keys()].filter(ch => ch !== channel);
+    const others = [...channels.keys()].filter(ch => ch !== channel && !isOwnHidden(ch));
     others.sort((a, b) => (liveStatus.get(b) ? 1 : 0) - (liveStatus.get(a) ? 1 : 0)); // stable: keeps tab order
     for (const ch of others.slice(0, SPLIT_MENU_MAX)) {
       entries.push(action(i18n.t('splitWith', { channel: channelLabel(ch) }), () => openInSplit(ch)));
@@ -1212,9 +1311,14 @@ function openTabFilterMenu(x, y, channel) {
   }
   if (split) entries.push(action(i18n.t('splitClose'), () => closeSplit()));
   if (entries.length) entries.push(el('div', { class: 'tfm-sep', role: 'separator' }));
-  const total = channels.size;
+  // The filter is about the user's list; own channels follow their own rule.
+  let total = 0;
   let live = 0;
-  for (const ch of channels.keys()) if (liveStatus.get(ch)) live++;
+  for (const ch of channels.keys()) {
+    if (ownChannels.has(ch)) continue;
+    total++;
+    if (liveStatus.get(ch)) live++;
+  }
   tabFilterMenu.replaceChildren(...entries,
     item(i18n.t('tabFilterAll', { n: total }), !onlyShowLive, () => setOnlyShowLive(false)),
     item(i18n.t('tabFilterLive', { n: live }), onlyShowLive, () => setOnlyShowLive(true)));
@@ -1584,7 +1688,7 @@ async function renderMessage(msg) {
   if (mention) {
     div.classList.add('highlight');
     // History replay must not beep or count as unread.
-    if (!msg.historical && soundOnMention !== 'none' && !isChannelVisible(msg.channel)) playBeep();
+    if (!msg.historical && soundOnMention !== 'none' && !isChannelVisible(msg.channel) && !isOwnHidden(msg.channel)) playBeep();
   }
 
   applyGigantify(div, msg);
@@ -1876,6 +1980,9 @@ async function openSettings() {
   soundSelect.value = soundOnMention;
   if (localeSelect) localeSelect.value = i18n.locale;
   if (onlyLiveCheckbox) onlyLiveCheckbox.checked = onlyShowLive;
+  ownModeSelect.value = ownMode;
+  ownAlwaysCheckbox.checked = ownAlways;
+  ownYouTubeInput.value = ownYouTube;
   if (liveNotifyCheckbox) liveNotifyCheckbox.checked = liveNotificationsEnabled;
   if (showTimestampsCheckbox) showTimestampsCheckbox.checked = !document.body.classList.contains('no-ts');
   // Autostart toggle: only show the row on Windows
@@ -2093,6 +2200,11 @@ function closeSettings() {
     window.go.main.App.SetLiveNotifications(liveNotificationsEnabled);
   }
   window.go.main.App.SetHighlights(highlights);
+  // Own channel: the backend answers with an ownChannels event.
+  const youTube = ownYouTubeInput.value.trim();
+  if (ownModeSelect.value !== ownMode || ownAlwaysCheckbox.checked !== ownAlways || youTube !== ownYouTube) {
+    window.go.main.App.SetOwnChannel(ownModeSelect.value, ownAlwaysCheckbox.checked, youTube);
+  }
 }
 
 tabAddBtn.onclick = openAddModal;
@@ -2661,6 +2773,7 @@ function applyState(data) {
       if (!channels.has(ch)) addChannelTab(ch);
     }
   }
+  applyOwnChannels(data);
   // Re-apply liveStatus through setLiveStatus so the live-dot DOM ends
   // up in sync with the map we just seeded.
   if (data.liveStatus) {
@@ -2669,12 +2782,13 @@ function applyState(data) {
     }
   }
   // Restore the split view, if both of its channels are still there.
-  splitRatio = clampSplitRatio(data.splitRatio);
+  if (data.splitRatio !== undefined) splitRatio = clampSplitRatio(data.splitRatio);
   if (!split && data.splitLeft && data.splitRight && data.splitLeft !== data.splitRight &&
       channels.has(data.splitLeft) && channels.has(data.splitRight)) {
     split = { left: data.splitLeft, right: data.splitRight };
     switchToChannel(split.left);
   }
+  if (!activeChannel) { const first = firstSelectableChannel(); if (first) switchToChannel(first); }
   setLoggedInUI(!!data.loggedIn, data.username || '');
   // Keep the status bar clean by default. Transient messages (errors,
   // "watching #x", "auth expired") still write into it as before.
@@ -2736,6 +2850,8 @@ function setupEvents() {
     // message. For the existing messages, broken-cache effect was only
     // visible until the next message anyway.
   });
+
+  window.runtime.EventsOn('ownChannels', applyOwnChannels);
 
   window.runtime.EventsOn('liveStatus', (data) => {
     setLiveStatus(data.channel, !!data.live);

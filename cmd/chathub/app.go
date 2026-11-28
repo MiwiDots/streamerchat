@@ -67,6 +67,14 @@ type HubConfig struct {
 	SplitRight string  `json:"split_right,omitempty"`
 	SplitRatio float64 `json:"split_ratio,omitempty"`
 
+	// Own channels (see own_channel.go). OwnChannelMode is one of the
+	// ownMode* values, "" = tab. OwnChannelAlways also shows them while
+	// the stream is offline. OwnYouTube is the user's YouTube handle; the
+	// own Twitch channel is the login.
+	OwnChannelMode   string `json:"own_channel_mode,omitempty"`
+	OwnChannelAlways bool   `json:"own_channel_always,omitempty"`
+	OwnYouTube       string `json:"own_youtube,omitempty"`
+
 	// Optional Twitch auth for sending messages
 	ClientID string `json:"client_id"`
 	Username string `json:"username"`
@@ -218,6 +226,10 @@ type App struct {
 	channelIDCache      map[string]string
 	liveStatus          map[string]bool
 
+	// ownActive: own channels currently watched as such, keyed like
+	// HubConfig.Channels entries. Guarded by mu; see syncOwnChannels.
+	ownActive map[string]ChannelRef
+
 	// YouTube watchers, keyed by channel handle / UC-id. Each watcher
 	// runs a LiveDetector + (when live) an InnerTube chat poller. The
 	// cancel func tears down both.
@@ -253,6 +265,7 @@ func NewApp() *App {
 		channelEmotesLoaded: make(map[string]bool),
 		channelIDCache:      make(map[string]string),
 		liveStatus:          make(map[string]bool),
+		ownActive:           make(map[string]ChannelRef),
 		ytWatchers:          make(map[string]context.CancelFunc),
 		ytClients:           make(map[string]*youtube.InnerTubeClient),
 		ytLive:              make(map[string]ytLiveInfo),
@@ -372,6 +385,7 @@ func (a *App) startup(ctx context.Context) {
 				go a.loadChannelEmotes(ref.Name)
 			}
 		}
+		a.syncOwnChannels()
 	}()
 
 	// Start authenticated client if we have a token
@@ -397,19 +411,7 @@ func (a *App) startup(ctx context.Context) {
 	// Token auto-refresh (every hour, like StreamerChat)
 	go a.tokenRefreshLoop()
 
-	au := a.auth()
-	runtime.EventsEmit(a.ctx, "ready", map[string]interface{}{
-		"channels":       a.cfg.Channels,
-		"highlights":     a.cfg.Highlights,
-		"theme":          a.cfg.Theme,
-		"onlyShowLive":   a.cfg.OnlyShowLive,
-		"loggedIn":       au.AccessToken != "",
-		"username":       au.Username,
-		"configPath":     hubConfigPath(),
-		"locale":         a.cfg.Locale,
-		"notifSound":     a.cfg.NotifSound,
-		"showTimestamps": !a.cfg.HideTimestamps,
-	})
+	runtime.EventsEmit(a.ctx, "ready", a.GetInitialState())
 }
 
 // twitchAuth is a consistent snapshot of the Twitch login. Bound methods
@@ -469,6 +471,7 @@ func (a *App) validateAndConnect() {
 		if au.RefreshToken != "" {
 			_ = a.refreshTokenSync()
 		}
+		a.syncOwnChannels()
 		a.connectSendClient()
 		return
 	}
@@ -494,6 +497,7 @@ func (a *App) validateAndConnect() {
 		_ = a.updateConfig(func(c *HubConfig) { c.Username, c.UserID = newInfo.Login, newInfo.UserID })
 		log.Printf("[AUTH] Re-authenticated as %s", newInfo.Login)
 	}
+	a.syncOwnChannels()
 	a.connectSendClient()
 }
 
@@ -614,7 +618,7 @@ func (a *App) connectSendClient() {
 func (a *App) liveStatusLoop() {
 	check := func() {
 		a.mu.Lock()
-		chans := append([]string{}, a.cfg.Channels...)
+		chans := a.watchedChannelsLocked()
 		a.mu.Unlock()
 
 		for _, raw := range chans {
@@ -1326,12 +1330,24 @@ func (a *App) RemoveChannel(channel string) {
 	}
 	a.cfg.Channels = newList
 	a.cfg.Save()
+	_, own := a.ownActive[stored]
 	a.mu.Unlock()
+	if own {
+		return // still watched as the user's own channel
+	}
+	a.stopChannelWatcher(ref)
+}
+
+// stopChannelWatcher undoes startChannelWatcher.
+func (a *App) stopChannelWatcher(ref ChannelRef) {
 	switch ref.Platform {
 	case "youtube":
 		a.stopYouTubeWatcher(ref.Name)
 	default:
 		a.irc.PartChannel(ref.Name)
+		a.mu.Lock()
+		delete(a.liveStatus, ref.Name)
+		a.mu.Unlock()
 	}
 }
 
@@ -1570,6 +1586,8 @@ func (a *App) StartLogin() map[string]interface{} {
 		// Tokens are memory-only on HubConfig (json:"-"); this puts them
 		// into the OS keyring (or the logged plaintext fallback).
 		a.saveTwitchTokens()
+		// The login decides which Twitch channel is the user's own.
+		a.syncOwnChannels()
 
 		// Start the authenticated sender so the user can post immediately.
 		go a.connectSendClient()
@@ -1584,7 +1602,7 @@ func (a *App) StartLogin() map[string]interface{} {
 		// Kick an immediate live-check for every configured channel so the
 		// green dot appears without waiting up to 60s for the next tick.
 		a.mu.Lock()
-		chans := append([]string{}, a.cfg.Channels...)
+		chans := a.watchedChannelsLocked()
 		a.mu.Unlock()
 		for _, raw := range chans {
 			// Twitch only: YouTube tabs ("yt:@handle") have their own live
@@ -1600,18 +1618,7 @@ func (a *App) StartLogin() map[string]interface{} {
 
 		// Re-emit "ready" so the frontend (which subscribed during startup)
 		// can refresh anything that depended on the username being known.
-		runtime.EventsEmit(a.ctx, "ready", map[string]interface{}{
-			"channels":       a.cfg.Channels,
-			"highlights":     a.cfg.Highlights,
-			"theme":          a.cfg.Theme,
-			"onlyShowLive":   a.cfg.OnlyShowLive,
-			"loggedIn":       true,
-			"username":       info.Login,
-			"configPath":     hubConfigPath(),
-			"locale":         a.cfg.Locale,
-			"notifSound":     a.cfg.NotifSound,
-			"showTimestamps": !a.cfg.HideTimestamps,
-		})
+		runtime.EventsEmit(a.ctx, "ready", a.GetInitialState())
 
 		runtime.EventsEmit(a.ctx, "loginResult", map[string]interface{}{
 			"success":  true,
@@ -1732,7 +1739,7 @@ func (a *App) GetInitialState() map[string]interface{} {
 	}
 	defer a.mu.Unlock()
 	au := a.authLocked()
-	return map[string]interface{}{
+	state := map[string]interface{}{
 		"channels":          append([]string(nil), a.cfg.Channels...),
 		"highlights":        append([]string(nil), a.cfg.Highlights...),
 		"theme":             a.cfg.Theme,
@@ -1750,6 +1757,10 @@ func (a *App) GetInitialState() map[string]interface{} {
 		"splitRight":        a.cfg.SplitRight,
 		"splitRatio":        clampSplitRatio(a.cfg.SplitRatio),
 	}
+	for k, v := range a.ownChannelStateLocked() {
+		state[k] = v // "channels" is the same list as above
+	}
+	return state
 }
 
 // GetConfigPath returns the file path where config is stored.
@@ -1907,6 +1918,7 @@ func (a *App) Logout() {
 		a.send = nil
 	}
 	a.mu.Unlock()
+	a.syncOwnChannels() // no login, no own Twitch channel
 }
 
 // SendMessage sends a chat message to a specific channel via Twitch's
