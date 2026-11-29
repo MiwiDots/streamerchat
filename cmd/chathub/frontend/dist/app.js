@@ -1568,7 +1568,7 @@ async function renderMessage(msg) {
     if ((msg.type === 'chat' || msg.type === 'watchstreak') && msg.text) {
       let u = state.userMessages.get(name);
       if (!u) {
-        u = { userId: msg.userId || '', displayName: msg.displayName || name, color: msg.color || '', messages: [], isMod: false, isVIP: false, isBroadcaster: false, isSub: false };
+        u = { userId: msg.userId || '', displayName: msg.displayName || name, color: msg.color || '', messages: [], isMod: false, isVIP: false, isBroadcaster: false, isSub: false, isBot: false };
         state.userMessages.set(name, u);
       }
       u.userId = msg.userId || u.userId;
@@ -1577,10 +1577,13 @@ async function renderMessage(msg) {
       // Roles are sticky — once a user appears as mod/VIP/broadcaster we
       // keep that flag even if a later message lacks the badge (some IRC
       // tags can be missing).
-      if (msg.isMod) u.isMod = true;
-      if (msg.isVIP) u.isVIP = true;
-      if (msg.isBroadcaster) u.isBroadcaster = true;
-      if (msg.isSub) u.isSub = true;
+      // isBot: a known bot, or Twitch's own Chat Bot badge on a message.
+      let groupChanged = false;
+      for (const flag of ['isMod', 'isVIP', 'isBroadcaster', 'isSub', 'isBot']) {
+        if (msg[flag] && !u[flag]) { u[flag] = true; groupChanged = true; }
+      }
+      // An open user list sorts by these flags: move the user right away.
+      if (groupChanged) chatterListChanged(state);
       u.messages.push({ ts: msg.timestamp || Date.now(), text: msg.text });
       // Keep the full per-user session log so the user-card shows
       // everything they said, not just a tiny recent slice. Cap at
@@ -2464,6 +2467,7 @@ function createChatterView({ onPick, onCount }) {
         e.isVIP = !!u.isVIP;
         e.isBroadcaster = !!u.isBroadcaster;
         e.isSub = !!u.isSub;
+        if (u.isBot) e.isBot = true;
         e.userId = u.userId || '';
       }
     }

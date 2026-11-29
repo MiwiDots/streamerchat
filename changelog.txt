@@ -1,3 +1,15 @@
+2026-11-30 00:55 - ChatHub: user list detects bots by Twitch's Chat Bot badge.
+
+  - A Twitch message carrying the "bot-badge" badge marks its author as
+    a bot (twitch.HasChatBotBadge, BotDetector.Learn). The user list
+    groups them under Bots and the chat stats leave them out, in
+    addition to the known-bot name list used so far.
+  - BotDetector is now safe for concurrent use (RWMutex).
+  - Chat events carry isBot.
+  - Fix: an open user list did not regroup a user whose role became
+    known from a message (mod, VIP, sub, bot) until the next join or
+    leave. It now updates right away.
+
 2026-11-30 00:43 - v0.11.0-beta.2 (beta): RELEASE — ChatHub: optional user list next to
   every chat, platform logos on the channel tabs. Pre-release for testing on
   the beta channel.

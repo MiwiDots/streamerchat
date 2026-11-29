@@ -893,6 +893,11 @@ func (a *App) emitMessage(channel string, msg chat.Message) {
 	if a.ctx == nil {
 		return
 	}
+	// Twitch marks authorized chatbots with a badge: remember them, so the
+	// user list and the stats treat them as bots from now on.
+	if a.botDetector != nil && msg.Platform == chat.PlatformTwitch && twitch.HasChatBotBadge(msg.Badges) {
+		a.botDetector.Learn(msg.Username)
+	}
 	a.recordStats(channel, msg)
 	m := a.chatToMap(channel, msg)
 	// Persist chat-like messages plus moderation tombstones; Append
@@ -991,6 +996,7 @@ func (a *App) chatToMap(channel string, msg chat.Message) map[string]interface{}
 		"isVIP":            msg.IsVIP,
 		"isSub":            msg.IsSub,
 		"isBroadcaster":    msg.IsBroadcaster,
+		"isBot":            a.botDetector != nil && msg.Platform == chat.PlatformTwitch && a.botDetector.IsBot(msg.Username),
 		"text":             msg.Text,
 		"twitchEmotes":     emoteRanges,
 		"gifs":             gifs,

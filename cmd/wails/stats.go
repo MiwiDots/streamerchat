@@ -9,7 +9,7 @@ import (
 // reset and the chat.StatsTopN most active chatters, without bots.
 func (a *App) GetChatStats() chat.StatsSnapshot {
 	ignored := a.statsIgnoreSet()
-	bots := a.botDetector // set once in startup, read-only afterwards
+	bots := a.botDetector // set once in startup; safe for concurrent use
 	return a.stats.Snapshot(chat.StatsTopN, func(p chat.Platform, username string) bool {
 		if ignored[chat.NormalizeChatterName(username)] {
 			return true

@@ -187,7 +187,7 @@ func (a *App) GetChatStats() chat.StatsSnapshot {
 	for _, n := range names {
 		ignored[n] = true
 	}
-	bots := a.botDetector // set once in startup, read-only afterwards
+	bots := a.botDetector // set once in startup; safe for concurrent use
 	return a.stats.Snapshot(chat.StatsTopN, func(p chat.Platform, username string) bool {
 		if ignored[chat.NormalizeChatterName(username)] {
 			return true
