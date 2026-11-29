@@ -1,3 +1,7 @@
+2026-11-30 00:43 - v0.11.0-beta.2 (beta): RELEASE — ChatHub: optional user list next to
+  every chat, platform logos on the channel tabs. Pre-release for testing on
+  the beta channel.
+
 2026-11-30 00:43 - ChatHub: platform logos instead of the "TW" / "YT" text labels.
 
   - Channel tabs, the tab preview and the chat stats now show the Twitch
