@@ -1144,7 +1144,7 @@ img.emote.giant-emote { height: 112px; width: auto; vertical-align: bottom; }
 .tfm-check { width: 1em; color: #9146ff; font-weight: bold; }
 .tfm-sep { height: 1px; margin: 4px 2px; background: #333; }
 
-/* === Own channel panel: activity feed and chat stats next to the own chat. === */
+/* === Side panel: user list of the chat on screen; activity feed and chat stats of the own channel. === */
 .main-row { flex: 1; display: flex; min-width: 0; min-height: 0; }
 .own-panel {
   width: 280px;
@@ -1175,6 +1175,11 @@ img.emote.giant-emote { height: 112px; width: auto; vertical-align: bottom; }
 .own-panel-tab.active { color: #fff; border-bottom-color: #9146ff; }
 .own-panel-pane { flex: 1; overflow-y: auto; min-height: 0; font-size: 12px; }
 .own-panel-pane.hidden { display: none; }
+/* User list: the search box stays put, only the names scroll. */
+.own-panel-users { display: flex; flex-direction: column; overflow: hidden; }
+.own-panel-users .cl-search { margin: 8px; }
+.own-panel-users .cl-note { margin: 0 8px 6px; cursor: default; }
+.own-panel-users .cl-body { flex: 1; min-height: 0; padding: 0 8px 8px; }
 .own-panel-empty { color: #777; font-size: 12px; padding: 10px; }
 .stats-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 0; color: #aaa; font-weight: bold; }
 .stats-platform { font-size: 10px; font-weight: bold; }

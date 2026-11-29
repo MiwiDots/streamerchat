@@ -1,3 +1,18 @@
+2026-11-30 00:42 - ChatHub: optional user list next to every chat.
+
+  - New setting "Show the user list next to the chat" (off by default):
+    a "Users" tab in the side panel lists who is in the chat you are in,
+    grouped by role, with search. It works for every channel, follows
+    the active tab (the focused side in a split) and keeps itself up to
+    date. Clicking a name opens the user card.
+  - The side panel now has up to three tabs: Users (any channel),
+    Activity and Stats (own channel only). The tab you picked comes back
+    when you return to a chat that has it.
+  - The chatter list code is one shared view (createChatterView) used by
+    the popup behind the chatter button and by the panel.
+  - Config: HubConfig.UserList (user_list), App.SetUserList.
+  - Removed a duplicated tierLabel function.
+
 2026-11-29 01:14 - v0.11.0-beta.1 (beta): RELEASE — StreamerChat merged into ChatHub (own
   channel tabs, mod tools, activity feed, stats, AutoMod, role detection) and
   the StreamerChat sunset notice. Pre-release for testing on the beta channel.

@@ -84,6 +84,9 @@ type HubConfig struct {
 	// activity feed (follows, subs, raids, ...) and the chat stats.
 	ActivityFeed bool `json:"activity_feed,omitempty"`
 	ChatStats    bool `json:"chat_stats,omitempty"`
+	// UserList shows the list of users in the chat next to every chat,
+	// not only the own one. Off by default.
+	UserList bool `json:"user_list,omitempty"`
 	// StatsIgnoredUsers are left out of the chat stats (bots). nil/empty
 	// = config.DefaultStatsIgnoredUsers. Lowercase logins.
 	StatsIgnoredUsers []string `json:"stats_ignored_users,omitempty"`
@@ -1516,6 +1519,11 @@ func (a *App) SetOnlyShowLive(only bool) {
 	_ = a.updateConfig(func(c *HubConfig) { c.OnlyShowLive = only })
 }
 
+// SetUserList shows or hides the user list next to the chat.
+func (a *App) SetUserList(show bool) {
+	_ = a.updateConfig(func(c *HubConfig) { c.UserList = show })
+}
+
 // Split view limits: neither chat may get narrower than splitRatioMin of
 // the window, so both stay readable.
 const (
@@ -1786,6 +1794,7 @@ func (a *App) GetInitialState() map[string]interface{} {
 		"highlights":        append([]string(nil), a.cfg.Highlights...),
 		"theme":             a.cfg.Theme,
 		"onlyShowLive":      a.cfg.OnlyShowLive,
+		"userList":          a.cfg.UserList,
 		"liveNotifications": !a.cfg.MuteLiveNotifications,
 		"loggedIn":          au.AccessToken != "",
 		"username":          au.Username,

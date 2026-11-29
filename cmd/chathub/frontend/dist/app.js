@@ -53,6 +53,7 @@ const ownAlwaysCheckbox = document.getElementById('ownAlwaysCheckbox');
 const ownYouTubeInput = document.getElementById('ownYouTubeInput');
 const ownActivityCheckbox = document.getElementById('ownActivityCheckbox');
 const ownStatsCheckbox = document.getElementById('ownStatsCheckbox');
+const userListCheckbox = document.getElementById('userListCheckbox');
 const liveNotifyCheckbox = document.getElementById('liveNotifyCheckbox');
 const autostartRow = document.getElementById('autostartRow');
 const autostartCheckbox = document.getElementById('autostartCheckbox');
@@ -2009,6 +2010,7 @@ async function openSettings() {
   ownYouTubeInput.value = ownYouTube;
   ownActivityCheckbox.checked = ownActivity;
   ownStatsCheckbox.checked = ownStats;
+  userListCheckbox.checked = showUserList;
   statsIgnoredStatus.textContent = '';
   timeoutPresetsStatus.textContent = '';
   loadStatsIgnored();
@@ -2234,6 +2236,11 @@ function closeSettings() {
   if (ownModeSelect.value !== ownMode || ownAlwaysCheckbox.checked !== ownAlways || youTube !== ownYouTube) {
     window.go.main.App.SetOwnChannel(ownModeSelect.value, ownAlwaysCheckbox.checked, youTube);
   }
+  if (userListCheckbox.checked !== showUserList) {
+    showUserList = userListCheckbox.checked;
+    window.go.main.App.SetUserList(showUserList);
+    updateOwnPanel();
+  }
   if (ownActivityCheckbox.checked !== ownActivity || ownStatsCheckbox.checked !== ownStats) {
     window.go.main.App.SetOwnFeatures(ownActivityCheckbox.checked, ownStatsCheckbox.checked);
   }
@@ -2282,21 +2289,17 @@ channelInput.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeAddModal();
 });
 
-// === Chatter list popup ===
+// === Chatter list ===
 // Lists who is in a channel's chat, grouped by role (broadcaster / mod /
 // VIP / sub / other / bots). Two sources:
 //   - Helix /chat/chatters: complete, but Twitch only answers it for the
 //     broadcaster and moderators of the channel;
 //   - the presence map (see "Chatter presence") everywhere else.
-// The list keeps itself up to date while it is open. Clicking a name opens
-// the user card.
-const chatterListBg = el('div', { class: 'modal-bg hidden', id: 'chatterListBg' });
-const chatterListModal = el('div', { class: 'modal chatter-list' });
-chatterListBg.appendChild(chatterListModal);
-chatterListBg.addEventListener('click', (e) => { if (e.target === chatterListBg) closeChatterList(); });
-document.body.appendChild(chatterListBg);
+// A list keeps itself up to date while it is shown. Clicking a name opens
+// the user card. There are two of them: the popup behind the 👥 button and
+// the "Users" tab in the panel of the own channel.
 
-// How often the open list asks Helix again (mod channels), and how often
+// How often a shown list asks Helix again (mod channels), and how often
 // it may re-render from join / leave events at most.
 const CHATTER_HELIX_REFRESH_MS = 30 * 1000;
 const CHATTER_RENDER_THROTTLE_MS = 500;
@@ -2304,211 +2307,247 @@ const CHATTER_RENDER_THROTTLE_MS = 500;
 // chatters than it returned, so presence data is merged in as well.
 const CHATTER_HELIX_PAGE = 1000;
 
-let chatterListChannel = null; // channel the open list shows, null = closed
-let chatterListRefreshTimer = null;
-let chatterListRenderTimer = null;
-
-function isChatterListOpen() { return chatterListChannel !== null; }
-
-function closeChatterList() {
-  chatterListBg.classList.add('hidden');
-  chatterListChannel = null;
-  clearInterval(chatterListRefreshTimer);
-  clearTimeout(chatterListRenderTimer);
-  chatterListRefreshTimer = chatterListRenderTimer = null;
-}
-
-// Called by the presence code: re-render the open list, throttled so a
-// burst of joins costs one render.
-function chatterListChanged(state) {
-  if (!isChatterListOpen() || chatterListRenderTimer) return;
-  if (channels.get(chatterListChannel) !== state) return;
-  chatterListRenderTimer = setTimeout(() => {
-    chatterListRenderTimer = null;
-    if (isChatterListOpen()) renderChatterList(chatterListOpts);
-  }, CHATTER_RENDER_THROTTLE_MS);
-}
-
-// Cache of last-fetched Helix chatter logins per channel so re-opening the
-// modal feels instant. Refreshed on every open.
+// Cache of last-fetched Helix chatter logins per channel so showing a
+// list again feels instant. Refreshed on every show.
 const helixChattersCache = new Map();
 
-// Header, search input and note are created once; only the list body is
-// re-rendered, so typing in the search box never loses focus.
+const chatterViews = [];
+
+// Called by the presence code: re-render the lists showing this channel.
+function chatterListChanged(state) {
+  for (const view of chatterViews) view.changed(state);
+}
+
+// Builds one chatter list. The caller places searchEl, noteEl and bodyEl;
+// they are created once and only the body is re-rendered, so typing in
+// the search box never loses focus.
+//   onPick(channel, name, userId): a name was clicked
+//   onCount(channel, count):       the list was rendered
+function createChatterView({ onPick, onCount }) {
+  const searchEl = el('input', { class: 'cl-search', type: 'text', placeholder: i18n.t('chatterListSearch') });
+  const noteEl = el('div', { class: 'cl-note hidden' }, '');
+  const bodyEl = el('div', { class: 'cl-body' });
+  let channel = null; // channel the list shows, null = not shown
+  let lastOpts = {};
+  let refreshTimer = null;
+  let renderTimer = null;
+
+  function hide() {
+    channel = null;
+    clearInterval(refreshTimer);
+    clearTimeout(renderTimer);
+    refreshTimer = renderTimer = null;
+  }
+
+  async function show(ch) {
+    if (!ch || ch === channel) return;
+    hide();
+    channel = ch;
+    searchEl.value = '';
+    // Show what we already know right away; Helix answers on top of it.
+    const cached = helixChattersCache.get(ch) || null;
+    render(cached ? { helixChatters: cached, helixSource: 'helix' } : { loading: true });
+    await refreshHelix(ch);
+    if (channel !== ch) return; // hidden or switched meanwhile
+    refreshTimer = setInterval(() => {
+      // Only channels Helix answers for are worth asking again.
+      if (lastOpts.helixSource === 'helix') refreshHelix(ch);
+    }, CHATTER_HELIX_REFRESH_MS);
+  }
+
+  // Asks Helix for the channel's chatters and re-renders the list.
+  async function refreshHelix(ch) {
+    let helixChatters = null;
+    let helixSource = 'none';
+    try {
+      const res = await window.go.main.App.GetChannelChatters(ch);
+      helixSource = (res && res.source) || 'none';
+      if (res && Array.isArray(res.chatters)) {
+        helixChatters = res.chatters;
+      } else if (res && Array.isArray(res.users)) {
+        helixChatters = res.users.map(login => ({ login, isBot: false }));
+      }
+    } catch (e) { helixSource = 'error'; }
+    if (helixSource === 'helix' && helixChatters) helixChattersCache.set(ch, helixChatters);
+    else helixChattersCache.delete(ch);
+    // Keeps whatever the user has typed in the search box meanwhile.
+    if (channel === ch) render({ helixChatters, helixSource });
+  }
+
+  // Throttled so a burst of joins costs one render.
+  function changed(state) {
+    if (channel === null || renderTimer) return;
+    if (channels.get(channel) !== state) return;
+    renderTimer = setTimeout(() => {
+      renderTimer = null;
+      if (channel !== null) render();
+    }, CHATTER_RENDER_THROTTLE_MS);
+  }
+
+  function render(opts) {
+    if (channel === null) return;
+    opts = opts || lastOpts;
+    lastOpts = opts;
+    searchEl.placeholder = i18n.t('chatterListSearch');
+    const state = channels.get(channel);
+    bodyEl.replaceChildren();
+
+    const fromHelix = opts.helixSource === 'helix' && Array.isArray(opts.helixChatters);
+    if (state) presenceSweep(state, Date.now());
+
+    const blank = (name) => ({
+      name, displayName: name, color: '',
+      isMod: false, isVIP: false, isBroadcaster: false, isSub: false, isBot: false, userId: '',
+    });
+    const merged = new Map(); // lowercase login -> entry
+    let hasJoined = false;
+    if (fromHelix) {
+      for (const c of opts.helixChatters) {
+        const login = (c.login || '').toString();
+        if (!login) continue;
+        const e = blank(login);
+        e.isBot = !!c.isBot;
+        merged.set(login.toLowerCase(), e);
+      }
+    }
+    // Presence fills the list where Helix does not answer, and tops it up
+    // when Helix returned a full page (there may be more chatters).
+    if (state && (!fromHelix || opts.helixChatters.length >= CHATTER_HELIX_PAGE)) {
+      for (const [key, p] of state.present) {
+        if (p.joined) hasJoined = true;
+        if (merged.has(key)) continue;
+        const e = blank(key);
+        e.isBot = p.isBot;
+        merged.set(key, e);
+      }
+    }
+    // Roles, colour and display name come from the messages we saw. They
+    // only decorate chatters that are present: who left stays out.
+    if (state) {
+      for (const [name, u] of state.userMessages) {
+        const e = merged.get(name.toLowerCase());
+        if (!e) continue;
+        e.name = name;
+        e.displayName = u.displayName || name;
+        e.color = u.color || '';
+        e.isMod = !!u.isMod;
+        e.isVIP = !!u.isVIP;
+        e.isBroadcaster = !!u.isBroadcaster;
+        e.isSub = !!u.isSub;
+        e.userId = u.userId || '';
+      }
+    }
+
+    // The broadcaster is known by name even before they write.
+    const owner = merged.get(String(channel || '').toLowerCase());
+    if (owner) owner.isBroadcaster = true;
+    if (onCount) onCount(channel, merged.size);
+
+    // Say where the list comes from, so missing lurkers are no surprise.
+    let note = '';
+    if (!opts.loading && !fromHelix) {
+      note = i18n.t(hasJoined ? 'chatterListFromEvents' : 'chatterListRestricted',
+        { minutes: Math.round(CHATTER_IDLE_MS / 60000) });
+    }
+    noteEl.classList.toggle('hidden', !note);
+    noteEl.textContent = note;
+
+    if (opts.loading && merged.size === 0) {
+      bodyEl.appendChild(el('div', { class: 'cl-empty' }, i18n.t('chatterListLoading')));
+      return;
+    }
+    if (merged.size === 0) {
+      bodyEl.appendChild(el('div', { class: 'cl-empty' }, i18n.t('chatterListEmpty')));
+      return;
+    }
+
+    // Bots go to their own bucket regardless of any other role. A bot that
+    // also happens to be a mod (channels do this with their own bots) is
+    // more usefully grouped with the other bots than with the human mods.
+    const buckets = { broadcaster: [], mod: [], vip: [], sub: [], other: [], bot: [] };
+    const q = searchEl.value.toLowerCase().trim();
+    for (const u of merged.values()) {
+      if (q && !u.name.toLowerCase().includes(q) && !(u.displayName || '').toLowerCase().includes(q)) continue;
+      if (u.isBot) buckets.bot.push(u);
+      else if (u.isBroadcaster) buckets.broadcaster.push(u);
+      else if (u.isMod) buckets.mod.push(u);
+      else if (u.isVIP) buckets.vip.push(u);
+      else if (u.isSub) buckets.sub.push(u);
+      else buckets.other.push(u);
+    }
+    for (const b of Object.values(buckets)) {
+      b.sort((a, b) => a.name.localeCompare(b.name));
+    }
+
+    const sectionDefs = [
+      ['broadcaster', i18n.t('chatterListSectionBroadcaster'), buckets.broadcaster],
+      ['mod',         i18n.t('chatterListSectionMods'),        buckets.mod],
+      ['vip',         i18n.t('chatterListSectionVIPs'),        buckets.vip],
+      ['sub',         i18n.t('chatterListSectionSubs'),        buckets.sub],
+      ['chat',        i18n.t('chatterListSectionChatters'),    buckets.other],
+      ['bot',         i18n.t('chatterListSectionBots'),        buckets.bot],
+    ];
+    const shownChannel = channel;
+    let anyShown = false;
+    for (const [cls, title, list] of sectionDefs) {
+      if (list.length === 0) continue;
+      anyShown = true;
+      const section = el('div', { class: 'cl-section cl-section-' + cls });
+      section.appendChild(el('div', { class: 'cl-section-title' }, `${title} (${list.length})`));
+      for (const u of list) {
+        const row = el('div', { class: 'cl-name', style: u.color ? 'color:' + readableColor(u.color) : '' }, u.displayName || u.name);
+        row.addEventListener('click', () => onPick(shownChannel, u.name, u.userId));
+        section.appendChild(row);
+      }
+      bodyEl.appendChild(section);
+    }
+    if (!anyShown) {
+      bodyEl.appendChild(el('div', { class: 'cl-empty' }, i18n.t('chatterListNoMatch')));
+    }
+  }
+
+  searchEl.addEventListener('input', () => render());
+  const view = { searchEl, noteEl, bodyEl, show, hide, changed, render, isShown: () => channel !== null };
+  chatterViews.push(view);
+  return view;
+}
+i18n.onLocaleChange(() => { for (const view of chatterViews) view.render(); });
+
+// --- Popup behind the 👥 button ---
+const chatterListBg = el('div', { class: 'modal-bg hidden', id: 'chatterListBg' });
+const chatterListModal = el('div', { class: 'modal chatter-list' });
+chatterListBg.appendChild(chatterListModal);
+chatterListBg.addEventListener('click', (e) => { if (e.target === chatterListBg) closeChatterList(); });
+document.body.appendChild(chatterListBg);
+
 const clTitleEl = el('span', null, '');
 const clCloseEl = el('span', { class: 'modal-close' }, '✕');
 clCloseEl.addEventListener('click', closeChatterList);
-const clSearchEl = el('input', { class: 'cl-search', type: 'text', placeholder: i18n.t('chatterListSearch') });
-const clNoteEl = el('div', { class: 'cl-note hidden' }, '');
-const clBodyEl = el('div', { class: 'cl-body' });
-let chatterListOpts = {};
-clSearchEl.addEventListener('input', () => renderChatterList(chatterListOpts));
-chatterListModal.append(el('div', { class: 'modal-header' }, clTitleEl, clCloseEl), clSearchEl, clNoteEl, clBodyEl);
+const chatterPopup = createChatterView({
+  onPick: (channel, name, userId) => {
+    closeChatterList();
+    openUserCard(channel, name, userId);
+  },
+  onCount: (channel, count) => {
+    clTitleEl.textContent = i18n.t('chatterListTitle', { channel }) + (count ? ` (${count})` : '');
+  },
+});
+chatterListModal.append(el('div', { class: 'modal-header' }, clTitleEl, clCloseEl),
+  chatterPopup.searchEl, chatterPopup.noteEl, chatterPopup.bodyEl);
 
-async function openChatterList() {
+function isChatterListOpen() { return chatterPopup.isShown(); }
+
+function closeChatterList() {
+  chatterListBg.classList.add('hidden');
+  chatterPopup.hide();
+}
+
+function openChatterList() {
   if (!activeChannel) return;
   closeChatterList();
-  const ch = activeChannel;
-  chatterListChannel = ch;
   chatterListBg.classList.remove('hidden');
-  clSearchEl.value = '';
-  clSearchEl.placeholder = i18n.t('chatterListSearch');
-  // Show what we already know right away; Helix answers on top of it.
-  const cached = helixChattersCache.get(ch) || null;
-  renderChatterList(cached ? { helixChatters: cached, helixSource: 'helix' } : { loading: true });
-  clSearchEl.focus();
-  await refreshHelixChatters(ch);
-  if (chatterListChannel !== ch) return; // closed or reopened meanwhile
-  chatterListRefreshTimer = setInterval(() => {
-    // Only channels Helix answers for are worth asking again.
-    if (chatterListOpts.helixSource === 'helix') refreshHelixChatters(ch);
-  }, CHATTER_HELIX_REFRESH_MS);
-}
-
-// Asks Helix for the channel's chatters and re-renders the open list.
-async function refreshHelixChatters(ch) {
-  let helixChatters = null;
-  let helixSource = 'none';
-  try {
-    const res = await window.go.main.App.GetChannelChatters(ch);
-    helixSource = (res && res.source) || 'none';
-    if (res && Array.isArray(res.chatters)) {
-      helixChatters = res.chatters;
-    } else if (res && Array.isArray(res.users)) {
-      helixChatters = res.users.map(login => ({ login, isBot: false }));
-    }
-  } catch (e) { helixSource = 'error'; }
-  if (helixSource === 'helix' && helixChatters) helixChattersCache.set(ch, helixChatters);
-  else helixChattersCache.delete(ch);
-  // Keeps whatever the user has typed in the search box meanwhile.
-  if (chatterListChannel === ch) renderChatterList({ helixChatters, helixSource });
-}
-
-function renderChatterList(opts) {
-  opts = opts || {};
-  chatterListOpts = opts;
-  const channel = chatterListChannel;
-  const filterText = clSearchEl.value;
-  const state = channels.get(channel);
-  const body = clBodyEl;
-  body.replaceChildren();
-  clTitleEl.textContent = i18n.t('chatterListTitle', { channel });
-
-  const fromHelix = opts.helixSource === 'helix' && Array.isArray(opts.helixChatters);
-  if (state) presenceSweep(state, Date.now());
-
-  const blank = (name) => ({
-    name, displayName: name, color: '',
-    isMod: false, isVIP: false, isBroadcaster: false, isSub: false, isBot: false, userId: '',
-  });
-  const merged = new Map(); // lowercase login -> entry
-  let hasJoined = false;
-  if (fromHelix) {
-    for (const c of opts.helixChatters) {
-      const login = (c.login || '').toString();
-      if (!login) continue;
-      const e = blank(login);
-      e.isBot = !!c.isBot;
-      merged.set(login.toLowerCase(), e);
-    }
-  }
-  // Presence fills the list where Helix does not answer, and tops it up
-  // when Helix returned a full page (there may be more chatters).
-  if (state && (!fromHelix || opts.helixChatters.length >= CHATTER_HELIX_PAGE)) {
-    for (const [key, p] of state.present) {
-      if (p.joined) hasJoined = true;
-      if (merged.has(key)) continue;
-      const e = blank(key);
-      e.isBot = p.isBot;
-      merged.set(key, e);
-    }
-  }
-  // Roles, colour and display name come from the messages we saw. They
-  // only decorate chatters that are present: who left stays out.
-  if (state) {
-    for (const [name, u] of state.userMessages) {
-      const e = merged.get(name.toLowerCase());
-      if (!e) continue;
-      e.name = name;
-      e.displayName = u.displayName || name;
-      e.color = u.color || '';
-      e.isMod = !!u.isMod;
-      e.isVIP = !!u.isVIP;
-      e.isBroadcaster = !!u.isBroadcaster;
-      e.isSub = !!u.isSub;
-      e.userId = u.userId || '';
-    }
-  }
-
-  // The broadcaster is known by name even before they write.
-  const owner = merged.get(String(channel || '').toLowerCase());
-  if (owner) owner.isBroadcaster = true;
-  clTitleEl.textContent = i18n.t('chatterListTitle', { channel }) + (merged.size ? ` (${merged.size})` : '');
-
-  // Say where the list comes from, so missing lurkers are no surprise.
-  let note = '';
-  if (!opts.loading && !fromHelix) {
-    note = i18n.t(hasJoined ? 'chatterListFromEvents' : 'chatterListRestricted',
-      { minutes: Math.round(CHATTER_IDLE_MS / 60000) });
-  }
-  clNoteEl.classList.toggle('hidden', !note);
-  clNoteEl.textContent = note;
-
-  if (opts.loading && merged.size === 0) {
-    body.appendChild(el('div', { class: 'cl-empty' }, i18n.t('chatterListLoading')));
-    return;
-  }
-
-  if (merged.size === 0) {
-    body.appendChild(el('div', { class: 'cl-empty' }, i18n.t('chatterListEmpty')));
-    return;
-  }
-
-  // Bots go to their own bucket regardless of any other role. A bot that
-  // also happens to be a mod (channels do this with their own bots) is
-  // more usefully grouped with the other bots than with the human mods.
-  const buckets = { broadcaster: [], mod: [], vip: [], sub: [], other: [], bot: [] };
-  const q = (filterText || '').toLowerCase().trim();
-  for (const u of merged.values()) {
-    if (q && !u.name.toLowerCase().includes(q) && !(u.displayName || '').toLowerCase().includes(q)) continue;
-    if (u.isBot) buckets.bot.push({ name: u.name, u });
-    else if (u.isBroadcaster) buckets.broadcaster.push({ name: u.name, u });
-    else if (u.isMod) buckets.mod.push({ name: u.name, u });
-    else if (u.isVIP) buckets.vip.push({ name: u.name, u });
-    else if (u.isSub) buckets.sub.push({ name: u.name, u });
-    else buckets.other.push({ name: u.name, u });
-  }
-  for (const b of Object.values(buckets)) {
-    b.sort((a, b) => a.name.localeCompare(b.name));
-  }
-
-  const sectionDefs = [
-    ['broadcaster', i18n.t('chatterListSectionBroadcaster'), buckets.broadcaster],
-    ['mod',         i18n.t('chatterListSectionMods'),        buckets.mod],
-    ['vip',         i18n.t('chatterListSectionVIPs'),        buckets.vip],
-    ['sub',         i18n.t('chatterListSectionSubs'),        buckets.sub],
-    ['chat',        i18n.t('chatterListSectionChatters'),    buckets.other],
-    ['bot',         i18n.t('chatterListSectionBots'),        buckets.bot],
-  ];
-  let anyShown = false;
-  for (const [cls, title, list] of sectionDefs) {
-    if (list.length === 0) continue;
-    anyShown = true;
-    const section = el('div', { class: 'cl-section cl-section-' + cls });
-    section.appendChild(el('div', { class: 'cl-section-title' }, `${title} (${list.length})`));
-    for (const { name, u } of list) {
-      const row = el('div', { class: 'cl-name', style: u.color ? 'color:' + readableColor(u.color) : '' }, u.displayName || name);
-      row.addEventListener('click', () => {
-        closeChatterList();
-        openUserCard(channel, name, u.userId);
-      });
-      section.appendChild(row);
-    }
-    body.appendChild(section);
-  }
-  if (!anyShown) {
-    body.appendChild(el('div', { class: 'cl-empty' }, i18n.t('chatterListNoMatch')));
-  }
+  chatterPopup.show(activeChannel);
+  chatterPopup.searchEl.focus();
 }
 
 document.addEventListener('keydown', (e) => {
@@ -2748,20 +2787,30 @@ document.getElementById('timeoutPresetsSave').addEventListener('click', async ()
   timeoutPresetsStatus.textContent = i18n.t('saved');
 });
 
-// === Own channel panel ===
-// Activity feed and chat stats of the user's own stream, in a panel to
-// the right of the chat. Both are optional and off by default (Settings
-// -> My own channel); the panel only shows while an own channel is on
-// screen. Ported from StreamerChat.
+// === Side panel ===
+// A panel to the right of the chat with up to three tabs, each optional
+// and off by default:
+//   - Users: who is in the chat you are in. Works for every channel
+//     (Settings -> "Show the user list next to the chat").
+//   - Activity and Stats: of the user's own stream, only while an own
+//     channel is on screen (Settings -> My own channel).
+// Ported from StreamerChat.
 const ACTIVITY_CAP = 500;       // events kept in the feed
 const STATS_POLL_MS = 3000;     // while the stats pane is visible
 let ownActivity = false;
 let ownStats = false;
-let ownPanelTab = 'activity';
+let showUserList = false;
+const OWN_PANEL_TABS = ['users', 'activity', 'stats']; // in display order
+// The tab the user picked, and the one on screen: the picked tab is not
+// available everywhere (activity / stats only exist for the own channel),
+// and comes back once it is.
+let ownPanelWanted = OWN_PANEL_TABS[0];
+let ownPanelTab = ownPanelWanted;
 
 // The chat area and the panel share one row.
 const mainRow = el('div', { class: 'main-row' });
 chatArea.parentNode.insertBefore(mainRow, chatArea);
+const usersTabBtn = el('button', { class: 'own-panel-tab', 'data-tab': 'users' });
 const activityTabBtn = el('button', { class: 'own-panel-tab', 'data-tab': 'activity' });
 const statsTabBtn = el('button', { class: 'own-panel-tab', 'data-tab': 'stats' });
 const activityListEl = el('div', { class: 'own-panel-pane', id: 'activityList' });
@@ -2771,27 +2820,57 @@ const statsTitleEl = el('span');
 const statsResetBtn = el('button', { class: 'stats-reset' }, '↺');
 const statsPaneEl = el('div', { class: 'own-panel-pane' },
   el('div', { class: 'stats-head' }, statsTitleEl, statsResetBtn), statsTopEl, statsSummaryEl);
+// The user list is a chatter list that stays open.
+let ownUsersCount = 0;
+const ownUsersView = createChatterView({
+  onPick: (channel, name, userId) => openUserCard(channel, name, userId),
+  onCount: (channel, count) => { ownUsersCount = count; labelUsersTab(); },
+});
+const usersPaneEl = el('div', { class: 'own-panel-pane own-panel-users' },
+  ownUsersView.searchEl, ownUsersView.noteEl, ownUsersView.bodyEl);
+function labelUsersTab() {
+  usersTabBtn.textContent = i18n.t('usersTab') + (ownUsersCount ? ` (${ownUsersCount})` : '');
+}
 const ownPanelEl = el('aside', { class: 'own-panel hidden' },
-  el('div', { class: 'own-panel-tabs' }, activityTabBtn, statsTabBtn), activityListEl, statsPaneEl);
+  el('div', { class: 'own-panel-tabs' }, usersTabBtn, activityTabBtn, statsTabBtn),
+  usersPaneEl, activityListEl, statsPaneEl);
 mainRow.append(chatArea, ownPanelEl);
 
 function ownPanelVisible() { return !ownPanelEl.classList.contains('hidden'); }
 function statsVisible() { return ownPanelVisible() && ownPanelTab === 'stats' && !document.hidden; }
 
-// Shows the panel while an own channel is on screen and a feature is on.
+// Shows the panel while one of its tabs has something to show.
 function updateOwnPanel() {
-  const onScreen = [...ownChannels].some(isChannelVisible);
-  const show = onScreen && (ownActivity || ownStats);
+  const ownOnScreen = [...ownChannels].some(isChannelVisible);
+  const enabled = {
+    users: showUserList && !!activeChannel,
+    activity: ownActivity && ownOnScreen,
+    stats: ownStats && ownOnScreen,
+  };
+  const show = OWN_PANEL_TABS.some(tab => enabled[tab]);
   ownPanelEl.classList.toggle('hidden', !show);
-  if (!show) return;
-  if (ownPanelTab === 'activity' && !ownActivity) ownPanelTab = 'stats';
-  if (ownPanelTab === 'stats' && !ownStats) ownPanelTab = 'activity';
-  activityTabBtn.classList.toggle('hidden', !ownActivity);
-  statsTabBtn.classList.toggle('hidden', !ownStats);
-  activityTabBtn.classList.toggle('active', ownPanelTab === 'activity');
-  statsTabBtn.classList.toggle('active', ownPanelTab === 'stats');
-  activityListEl.classList.toggle('hidden', ownPanelTab !== 'activity');
-  statsPaneEl.classList.toggle('hidden', ownPanelTab !== 'stats');
+  if (!show) { ownUsersView.hide(); return; }
+  ownPanelTab = enabled[ownPanelWanted] ? ownPanelWanted : OWN_PANEL_TABS.find(tab => enabled[tab]);
+  const parts = {
+    users: [usersTabBtn, usersPaneEl],
+    activity: [activityTabBtn, activityListEl],
+    stats: [statsTabBtn, statsPaneEl],
+  };
+  for (const tab of OWN_PANEL_TABS) {
+    const [btn, pane] = parts[tab];
+    btn.classList.toggle('hidden', !enabled[tab]);
+    btn.classList.toggle('active', ownPanelTab === tab);
+    pane.classList.toggle('hidden', ownPanelTab !== tab);
+  }
+  // The list follows the chat you are in; in a split that is the
+  // focused side.
+  if (ownPanelTab === 'users') {
+    ownUsersView.show(activeChannel);
+  } else {
+    ownUsersView.hide();
+    ownUsersCount = 0; // would be the count of whatever chat was listed last
+  }
+  labelUsersTab();
   activityTabBtn.textContent = i18n.t('activityTab') + (activityCount ? ` (${activityCount})` : '');
   statsTabBtn.textContent = i18n.t('statsTab');
   statsTitleEl.textContent = i18n.t('statsTitle');
@@ -2799,8 +2878,8 @@ function updateOwnPanel() {
   if (!activityCount) activityListEl.replaceChildren(el('div', { class: 'own-panel-empty' }, i18n.t('activityEmpty')));
   if (ownPanelTab === 'stats') refreshStats();
 }
-for (const btn of [activityTabBtn, statsTabBtn]) {
-  btn.addEventListener('click', () => { ownPanelTab = btn.dataset.tab; updateOwnPanel(); });
+for (const btn of [usersTabBtn, activityTabBtn, statsTabBtn]) {
+  btn.addEventListener('click', () => { ownPanelWanted = btn.dataset.tab; updateOwnPanel(); });
 }
 i18n.onLocaleChange(() => { updateOwnPanel(); renderStats(); });
 
@@ -2865,9 +2944,6 @@ function formatActivity(ev) {
     default:
       return { icon: '•', action: ev.type, detail: '' };
   }
-}
-function tierLabel(t) {
-  return ({ '1000': 'T1', '2000': 'T2', '3000': 'T3', 'Prime': 'Prime' }[t] || t || 'T1');
 }
 function tierLabel(t) {
   return ({ '1000': 'T1', '2000': 'T2', '3000': 'T3', 'Prime': 'Prime' }[t] || t || 'T1');
@@ -3210,6 +3286,7 @@ function applyState(data) {
   // of showing them and then collapsing the list a second later when
   // the live poll fills in. Same for the seeded liveStatus map.
   onlyShowLive = !!data.onlyShowLive;
+  showUserList = !!data.userList;
   if (data.liveStatus) {
     for (const [ch, live] of Object.entries(data.liveStatus)) {
       liveStatus.set(ch, !!live);
