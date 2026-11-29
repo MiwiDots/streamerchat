@@ -419,17 +419,16 @@ body.no-ts .ts, body.no-ts .uc-msg-ts { display: none; }
   font-size: 13px;
 }
 
-/* Platform pill on tabs */
-.tab .platform-pill, .tab-preview .platform-pill {
-  font-size: 9px;
-  font-weight: bold;
-  padding: 0 4px;
-  border-radius: 2px;
-  letter-spacing: 0.5px;
+/* Platform logo on tabs, in the tab preview and in the stats */
+.platform-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
   margin-right: 2px;
+  vertical-align: middle;
 }
-.tab .platform-pill.tw, .tab-preview .platform-pill.tw { background: #9146ff; color: #fff; }
-.tab .platform-pill.yt, .tab-preview .platform-pill.yt { background: #ff0000; color: #fff; }
+.platform-icon.twitch { fill: #a970ff; }
+.platform-icon.youtube { fill: #ff0000; }
 
 .mention-popup {
   position: fixed;
@@ -1182,9 +1181,6 @@ img.emote.giant-emote { height: 112px; width: auto; vertical-align: bottom; }
 .own-panel-users .cl-body { flex: 1; min-height: 0; padding: 0 8px 8px; }
 .own-panel-empty { color: #777; font-size: 12px; padding: 10px; }
 .stats-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 0; color: #aaa; font-weight: bold; }
-.stats-platform { font-size: 10px; font-weight: bold; }
-.stats-platform.tw { color: #9146ff; }
-.stats-platform.yt { color: #ff0000; }
 .activity-row {
   padding: 6px 10px;
   border-left: 3px solid transparent;

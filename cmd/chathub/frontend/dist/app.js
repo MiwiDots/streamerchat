@@ -714,10 +714,40 @@ async function showTabPreview(tab, channel) {
   renderTabPreview(tab, channel, data);
 }
 
+// Platform logos (24x24 paths), drawn in the platform's colour by CSS.
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const PLATFORM_ICONS = {
+  twitch: {
+    label: 'Twitch',
+    path: 'M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0L1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143l-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714Z',
+  },
+  youtube: {
+    label: 'YouTube',
+    path: 'M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z',
+  },
+};
+// The logo of a channel's platform, used wherever a channel or user is
+// labelled with where it is from. Anything that is not YouTube is Twitch.
+function platformIcon(platform) {
+  const key = platform === 'youtube' ? 'youtube' : 'twitch';
+  const icon = PLATFORM_ICONS[key];
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', 'platform-icon ' + key);
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', icon.label);
+  const title = document.createElementNS(SVG_NS, 'title');
+  title.textContent = icon.label;
+  const path = document.createElementNS(SVG_NS, 'path');
+  path.setAttribute('d', icon.path);
+  svg.append(title, path);
+  return svg;
+}
+
 function renderTabPreview(tab, channel, data) {
   const meta = parseChannelKey(channel);
   const head = el('div', { class: 'tp-head' },
-    el('span', { class: 'platform-pill ' + (meta.platform === 'youtube' ? 'yt' : 'tw') }, meta.platform === 'youtube' ? 'YT' : 'TW'),
+    platformIcon(meta.platform),
     el('span', { class: 'tp-name' }, (meta.platform === 'youtube' ? '' : '#') + meta.displayName));
   const body = [];
   if (!data) {
@@ -766,7 +796,7 @@ function addChannelTab(channel) {
 
   const tab = el('div', { class: 'tab', 'data-channel': channel, draggable: 'true' });
   const liveDotEl = el('span', { class: 'live-dot hidden', title: 'Live' });
-  const pillEl = el('span', { class: 'platform-pill ' + (meta.platform === 'youtube' ? 'yt' : 'tw') }, meta.platform === 'youtube' ? 'YT' : 'TW');
+  const pillEl = platformIcon(meta.platform);
   const nameEl = el('span', { class: 'channel-name' }, (meta.platform === 'youtube' ? '' : '#') + meta.displayName);
   const unreadEl = el('span', { class: 'unread hidden' }, '0');
   const closeBtn = el('span', { class: 'tab-close', title: 'Close' }, '✕');
@@ -2999,10 +3029,9 @@ function renderStats() {
     const max = Math.max(1, top[0].messages || 0);
     statsTopEl.replaceChildren(...top.map((c, i) => {
       const name = c.displayName || c.username;
-      const yt = c.platform === 'youtube';
       const row = el('div', { class: 'stats-row' },
         el('span', { class: 'stats-rank' }, String(i + 1)),
-        el('span', { class: 'stats-platform ' + (yt ? 'yt' : 'tw') }, yt ? 'YT' : 'TW'),
+        platformIcon(c.platform),
         el('span', { class: 'stats-name', title: name }, name),
         el('span', { class: 'stats-count' }, String(c.messages)),
         el('div', { class: 'stats-bar' }, el('div', { class: 'stats-bar-fill', style: 'width:' + Math.round((c.messages / max) * 100) + '%' })));
