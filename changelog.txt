@@ -1,3 +1,18 @@
+2026-12-02 14:57 - v0.11.0: RELEASE — StreamerChat merged into ChatHub.
+
+  Stable release of everything tested in v0.11.0-beta.1 to beta.3:
+  - ChatHub: own channel tabs (Twitch login and YouTube channel) at the
+    end of the tab bar while live, as tabs or in the split view.
+  - ChatHub: mod tools in the user card, slash commands, role detection
+    per channel (broadcaster / moderator / VIP).
+  - ChatHub: optional activity feed, chat stats and AutoMod cards for
+    the own channel.
+  - ChatHub: optional user list next to every chat; bots detected by
+    Twitch's Chat Bot badge.
+  - ChatHub: platform logos on the channel tabs; timestamps and
+    join / leave lines scale with the chat font size.
+  - StreamerChat: notice on every start that it moves into ChatHub.
+
 2026-11-30 00:57 - v0.11.0-beta.3 (beta): RELEASE — ChatHub: bots detected by Twitch's Chat
   Bot badge, user list regroups as soon as a role is known. Pre-release for
   testing on the beta channel.
